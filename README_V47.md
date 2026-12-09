@@ -1,0 +1,2 @@
+# V4.7 Selected Hour
+Select year, month and date, then choose Per Jam and one of 24 hours. All inspection and test detail is filtered by inspection start hour. The trend grid contains the selected hour only; individual parameter charts retain individual observations. Missing time is excluded from selected-hour analysis. Export filter metadata records the hour. No minute-level trend is inferred. Existing daily 24-hour view remains available.

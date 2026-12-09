@@ -40,10 +40,13 @@ def add_clock(d):
 def period_grid(r):
     return r.attrs.get('period_grid', sorted(r['Analysis Period'].dropna().unique()))
 
-def analysis_axis(r,d,year,month,months,day=None):
+def analysis_axis(r,d,year,month,months,day=None,hour=None):
     import calendar
     r=r.copy(); d=d.copy(); grid=[]
-    if day is not None:
+    if hour is not None:
+        r['Analysis Period']=r['Analysis Hour'].map(lambda h:f'{int(h):02d}:00' if pd.notna(h) else None)
+        grid=[f'{hour:02d}:00']; axis='Selected Hour'
+    elif day is not None:
         r['Analysis Period']=r['Analysis Hour'].map(lambda h:f'{int(h):02d}:00' if pd.notna(h) else None)
         grid=[f'{h:02d}:00' for h in range(24)]; axis='Hourly'
     elif month!='Satu tahun penuh':
