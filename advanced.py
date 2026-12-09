@@ -36,7 +36,7 @@ def advanced(r,d,limits,charts):
                 if len(v)>=30 and x.Min.notna().all() and x.Max.notna().all() and x.Min.nunique()==1 and x.Max.nunique()==1 and x.Min.iloc[0]<x.Max.iloc[0]:
                     l,u=x.Min.iloc[0],x.Max.iloc[0]; st.write({'Cp exploratory':(u-l)/(6*sigma),'Cpk exploratory':min(u-v.mean(),v.mean()-l)/(3*sigma)}); st.warning('Not a validated capability conclusion; verify stability, distribution and measurement system.')
             q=z[z.Description.eq(p)].pivot_table(index='key',columns='Param Uji',values='Actual',aggfunc='mean'); st.dataframe(q.corr(min_periods=10)); st.caption('Correlation uses inspection means; validate repeated tests and units.')
-        m=r.groupby(r['Start Date'].dt.month).Status.agg(n='size',k=lambda s:s.eq('KONSESI').sum());
+        m=r.groupby(r['Start Date'].dt.strftime('%Y-%m')).Status.agg(n='size',k=lambda s:s.eq('KONSESI').sum());
         if len(m):
             p=m.k.sum()/m.n.sum(); se=np.sqrt(p*(1-p)/m.n); st.subheader('Monthly Concession Rate P-Chart'); charts.line(pd.DataFrame({'Rate':m.k/m.n,'CL':p,'UCL':(p+3*se).clip(upper=1),'LCL':(p-3*se).clip(lower=0)}),'Monthly Concession Rate P-Chart')
     with tabs[3]:

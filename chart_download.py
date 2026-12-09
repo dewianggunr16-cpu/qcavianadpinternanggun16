@@ -11,7 +11,7 @@ class Charts:
         name=f'{len(self.items)+1:02d}_'+re.sub(r'[^A-Za-z0-9_-]+','_',title).strip('_')[:100]
         self.items.append((name,fig))
         st.plotly_chart(fig,config={'displayModeBar':True,'toImageButtonOptions':{'format':'png','filename':name,'scale':2}},key='chart_'+name,**kwargs)
-        st.download_button('Download grafik HTML',fig.to_html(full_html=True,include_plotlyjs=True).encode(),name+'.html','text/html',key='html_'+name)
+        st.download_button('Download grafik HTML',fig.to_html(full_html=True,include_plotlyjs='cdn').encode(),name+'.html','text/html',key='html_'+name)
     def line(self,data,title):
         self.plot(px.line(data,title=title,markers=True,labels={'index':'Inspection sequence','value':'Value','variable':'Series'}))
     def archive(self,excel):

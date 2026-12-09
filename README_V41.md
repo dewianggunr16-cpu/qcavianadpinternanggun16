@@ -1,0 +1,7 @@
+# QC Intelligence V4.1
+Based on V4.0. Run START.bat or pip install -r requirements.txt then python -m streamlit run app.py.
+Upload all files to existing GitHub repository. Excel is prepared separately from ZIP; browser download does not rerun the app. Streaming workbook writes avoid loading and saving twice. Individual HTML downloads use CDN; ZIP contains offline Plotly library.
+RFT uses explicit inspection-level First Pass (yes/no, true/false, 1/0, ya/tidak). Repeated identical flags count once; conflicting flags are excluded. Missing flags are unknown. Final acceptance is not first-pass yield. Target defaults to 95% as a user-editable example, not a company target. Parameter-level RFT and attempt-history inference are not implemented.
+Excel contains filtered inspection/testing data, RFT and new workbench tables, active rate/deviation/envelope formulas, and native charts for supported series. Aggregated counts and advanced statistics are snapshots. Plotly ZIP preserves full charts. Native charts do not replicate all Plotly types.
+New workbench: scorecards, period volume and reasons, parameter compliance, selected statistics, Shapiro, t-test, ANOVA, exploratory capability, regression and custom quality charts. Xbar-R, forecast and labor productivity are not implemented. No browser or Microsoft Excel validation performed.
+Smoke tests: syntax, RFT deduplication, Excel formula presence; partial export of 10,109 tests and 1,316 inspections from prior macro completed in 2.46 seconds in development environment, not a full report benchmark.

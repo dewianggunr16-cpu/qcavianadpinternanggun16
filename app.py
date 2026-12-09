@@ -18,21 +18,19 @@ def limits(s):
     n=r'[-+]?\d+(?:\.\d+)?'; s=str(s).strip().replace(',','.').replace('−','-')
     m=re.fullmatch(rf'({n})\s*(?:[-–—]|to|s/d)\s*({n})',s,re.I)
     if m: return tuple(sorted(map(float,m.groups())))
-    m=re.fullmatch(rf'(>=|<=|≥|≤|min|max)\s*({n})(?:\s+[a-zA-Z%/]+)?',s,re.I)
-    if m:return (float(m[2]),None) if m[1].lower() in ('>=','≥','min') else (None,float(m[2]))
-    m=re.fullmatch(rf'({n})\s*±\s*({n})',s)
-    if m and float(m[2])>=0:return float(m[1])-float(m[2]),float(m[1])+float(m[2])
+    m=re.fullmatch(rf'(>=|<=|≥|≤)\s*({n})',s)
+    if m:return (float(m[2]),None) if m[1] in ('>=','≥') else (None,float(m[2]))
     return None,None
 
 def download(d,name):
     st.download_button('Export '+name,d.to_csv(index=False).encode('utf-8-sig'),name+'.csv','text/csv')
 
-st.title('QC INTELLIGENCE V5.0 | QC Analytics Pro')
-f=st.sidebar.file_uploader('Upload Excel atau CSV',type=['xlsx','xlsm','xls','csv','txt','json','parquet'])
+st.title('QC INTELLIGENCE V4.1 | Fast Export & RFT')
+f=st.sidebar.file_uploader('Upload Excel atau CSV',type=['xlsx','xlsm','xls','csv'])
 if not f: st.info('Upload data untuk memulai.'); st.stop()
 from universal import read,mapping,prepare
 try:
-    frames=read(f.getvalue(),f.name)
+    frames=st.cache_data(read,show_spinner=False)(f.getvalue(),f.name)
     if not frames: raise ValueError('Tidak ada tabel berisi data.')
     detail=max(frames,key=lambda k:(sum(v is not None for v in mapping(frames[k]).values()),len(frames[k])))
     raw=frames[detail]; m=mapping(raw)
@@ -41,7 +39,8 @@ try:
         for k,v in m.items():
             opts=[None]+list(raw.columns);m[k]=st.selectbox(k,opts,index=opts.index(v),key='map_'+k,format_func=lambda x:'Tidak tersedia' if x is None else str(x))
     st.caption('Sheet: '+detail)
-    if not all(m[k] is not None for k in ['Description','Param Uji','Result']):
+    mapping_signature=str(m)
+    if not any(m[k] is not None for k in ['Status','First Pass','Param Uji','Result']):
         from generic import generic
         generic(raw);st.info('Analisis QC lengkap membutuhkan kolom produk, parameter dan hasil. Gunakan pemetaan jika nama kolom berbeda.');st.stop()
     d=prepare(raw,m);summary='Agregasi detail';section='Otomatis';r=d.assign(rank=d.Status.map({'DITERIMA':1,'KONSESI':2,'DITOLAK':3}).fillna(0)).sort_values('rank',ascending=False).drop_duplicates('key').copy()
@@ -60,8 +59,10 @@ prod=g.selectbox('Produk',['Semua']+sorted(r.Description.dropna().unique()))
 if prod!='Semua':r=r[r.Description.eq(prod)]
 d=d[d.key.isin(r.key)].copy();
 if r.empty:st.warning('Tidak ada data pada filter ini.');st.stop()
+from rft import inspection_rft
+r=inspection_rft(r,d)
 n=len(r); counts=r.Status.value_counts(); accepted=counts.get('DITERIMA',0); cons=counts.get('KONSESI',0); rej=counts.get('DITOLAK',0)
-for col,(label,val) in zip(st.columns(6),[('Inspeksi',n),('Diterima',accepted),('Konsesi',cons),('Ditolak',rej),('Concession rate',f'{cons/n:.2%}' if n else 'N/A'),('RFT',f'{r["First Pass"].astype(str).str.lower().map({"yes":1,"no":0,"true":1,"false":0,"1":1,"0":0}).mean():.1%}' if 'First Pass' in r and r['First Pass'].astype(str).str.lower().isin(['yes','no','true','false','1','0']).any() else 'N/A')]):col.metric(label,val)
+for col,(label,val) in zip(st.columns(6),[('Inspeksi',n),('Diterima',accepted),('Konsesi',cons),('Ditolak',rej),('Concession rate',f'{cons/n:.2%}' if n else 'N/A'),('RFT',f'{r["RFT Flag"].mean():.1%}' if r['RFT Flag'].notna().any() else 'N/A')]):col.metric(label,val)
 st.caption(f'{len(d):,} baris pengujian • RFT memerlukan first pass eksplisit. Status tidak dikenal: {n-accepted-cons-rej}.')
 from chart_download import Charts
 charts=Charts()
@@ -95,29 +96,28 @@ with t4:
 st.header('Advanced QC Analytics & Decision Support')
 from advanced import advanced
 advanced(r,d,limits,charts)
-from pro import workspace,append_report
-pro_tables=workspace(d,charts)
 
-from excel_export import report
+from rft import render
+rft_tables=render(r,d,charts)
+from extra import render_extra
+extra_tables=render_extra(r,d,limits,charts)
+from fast_export import fast_report
 import hashlib
 st.header('Download hasil analisis')
 st.caption('File diunduh melalui browser ke folder Downloads atau lokasi yang dipilih. Klik ikon kamera pada setiap grafik untuk PNG.')
 filters={'Plant':plant,'QC Section':section,'Year':year,'Period':month,'Category':cat,'Product':prod,'Source':f.name,'Near limit %':st.session_state.get('near_margin',10)}
-signature=hashlib.sha256((str(filters)+detail+summary+hashlib.sha256(f.getvalue()).hexdigest()+''.join(fig.to_json() for _,fig in charts.items)).encode()).hexdigest()
+signature=hashlib.sha256((str(filters)+detail+mapping_signature+hashlib.sha256(f.getvalue()).hexdigest()+str([(k,len(v)) for k,v in rft_tables.items()])+''.join(fig.to_json() for _,fig in charts.items)).encode()).hexdigest()
 if st.session_state.get('export_signature')!=signature:
     st.session_state.pop('qc_excel',None); st.session_state.pop('qc_zip',None)
-if st.button('Siapkan file Excel dan seluruh grafik'):
-    with st.spinner('Menyiapkan laporan...'):
+if st.button('Siapkan Excel cepat'):
+    with st.spinner('Menyiapkan Excel...'):
         try:
-            excel=report(r,d,limits,filters,selected_trend)
-            from formulas import enrich
-            excel=enrich(excel,charts)
-            excel=append_report(excel,raw,d,pro_tables,mapping(raw))
-            st.session_state['qc_excel']=excel
-            st.session_state['qc_zip']=charts.archive(excel)
+            st.session_state['qc_excel']=fast_report(r,d,limits,filters,selected_trend,{**rft_tables,**extra_tables},charts)
             st.session_state['export_signature']=signature
         except Exception as exc: st.error(f'Export gagal: {exc}')
 if st.session_state.get('export_signature')==signature and 'qc_excel' in st.session_state:
-    name=f'QC_{plant}_{year}_{month.replace(" ","_")}'
-    st.download_button('Download Excel (.xlsx)',st.session_state['qc_excel'],name+'.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    st.download_button('Download semua laporan dan grafik (.zip)',st.session_state['qc_zip'],name+'.zip','application/zip')
+    excel=st.session_state['qc_excel']
+    st.download_button('Download Excel (.xlsx)',excel,'QC_Analytics.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',on_click='ignore')
+    if st.button('Siapkan ZIP grafik dan Excel'):
+        st.session_state['qc_zip']=charts.archive(excel)
+    if 'qc_zip' in st.session_state: st.download_button('Download semua (.zip)',st.session_state['qc_zip'],'QC_Analytics.zip','application/zip',on_click='ignore')
