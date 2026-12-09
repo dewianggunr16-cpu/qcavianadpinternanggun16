@@ -9,38 +9,36 @@ from pathlib import Path
 def advanced(r,d,limits):
     z=d.copy(); z['Actual']=pd.to_numeric(z.Result.astype(str).str.replace(',','.',regex=False),errors='coerce')
     z[['Min','Max']]=pd.DataFrame([limits(v) for v in z['Ref Spec']],index=z.index,columns=['Min','Max']).astype(float)
-    for target,source in [('Min','STD Min'),('Max','STD Max')]:
-        if source in z: z[target]=pd.to_numeric(z[source],errors='coerce').combine_first(z[target])
     valid=z.Actual.notna() & (z.Min.notna()|z.Max.notna()) & ~(z.Min>z.Max)
     z['OOS']=np.where(valid,((z.Actual<z.Min)|(z.Actual>z.Max)).astype(float),np.nan)
-    margin=st.sidebar.slider('Near-limit zone (% tolerance)',0,25,10)/100
+    margin=st.sidebar.slider('Near-limit zone (% tolerance)',0,25,10,key='near_margin')/100
     z['Near']=valid & z.OOS.eq(0) & ((z.Actual-z.Min <= margin*(z.Max-z.Min))|(z.Max-z.Actual <= margin*(z.Max-z.Min)))
     def score(col):
         a=r.groupby(col,dropna=False).Status.agg(Inspection='size',Accepted=lambda s:s.eq('DITERIMA').sum(),Concession=lambda s:s.eq('KONSESI').sum(),Rejected=lambda s:s.eq('DITOLAK').sum()).reset_index(); a['Rate %']=100*a.Concession/a.Inspection; a['Contribution %']=100*a.Concession/max(1,a.Concession.sum()); return a
     tabs=st.tabs(['Risk & Pareto','Plant & Supplier','Statistics','Efficiency & RFT','Early Warning','CAPA','Data Validation & Export'])
     with tabs[0]:
-        a=score('Description'); st.dataframe(a); st.plotly_chart(px.scatter(a,x='Contribution %',y='Rate %',size='Inspection',hover_name='Description'))
+        a=score('Description'); st.dataframe(a); st.plotly_chart(px.scatter(a,x='Contribution %',y='Rate %',size='Inspection',hover_name='Description',title='Product Risk Matrix — Concession Rate vs Contribution'))
         for col in ['Description','keterangan konsesi']:
             p=r[r.Status.eq('KONSESI')][col].fillna('Unknown').value_counts().rename_axis('Item').reset_index(name='Count'); p['Cumulative %']=100*p.Count.cumsum()/max(1,p.Count.sum()); fig=go.Figure(go.Bar(x=p.Item,y=p.Count)); fig.add_scatter(x=p.Item,y=p['Cumulative %'],yaxis='y2',name='Cumulative %'); fig.update_layout(title='Pareto '+col,yaxis2=dict(overlaying='y',side='right',range=[0,100])); st.plotly_chart(fig)
         h=z.pivot_table(index='Description',columns='Param Uji',values='OOS',aggfunc='mean')*100
-        if not h.empty: st.plotly_chart(go.Figure(go.Heatmap(z=h.values,x=h.columns,y=h.index,colorscale='RdYlGn_r',zmin=0,zmax=100)))
+        if not h.empty: st.plotly_chart(go.Figure(go.Heatmap(z=h.values,x=h.columns,y=h.index,colorscale='RdYlGn_r',zmin=0,zmax=100)).update_layout(title='Product–Parameter OOS Rate Heatmap (%)'))
         st.dataframe(z[z.OOS.eq(1)]); st.caption('OOS rate denominator: numeric tests with readable specifications.')
     with tabs[1]:
         for col in ['plant','Vendor No']:
-            if col in r: st.subheader(col); st.dataframe(score(col)); st.plotly_chart(px.bar(score(col),x=col,y='Rate %',hover_data=['Inspection']))
+            if col in r: st.subheader(col); st.dataframe(score(col)); st.plotly_chart(px.bar(score(col),x=col,y='Rate %',hover_data=['Inspection'],title=f'Concession Rate by {col} (%)'))
     with tabs[2]:
         if not z.empty:
             p=st.selectbox('Statistical product',sorted(z.Description.dropna().unique())); x=z[z.Description.eq(p)]; par=st.selectbox('Statistical parameter',sorted(x['Param Uji'].dropna().unique())); x=x[x['Param Uji'].eq(par)].sort_values('Start Date').dropna(subset=['Actual']); v=x.Actual.reset_index(drop=True)
-            st.write(v.describe()); st.plotly_chart(px.histogram(x,x='Actual')); st.plotly_chart(px.box(x,x='plant',y='Actual'))
-            st.line_chart(pd.DataFrame({'Actual':v,'Moving average':v.rolling(5).mean()})); mr=v.diff().abs(); sigma=mr.mean()/1.128
+            st.write(v.describe()); st.plotly_chart(px.histogram(x,x='Actual',title=f'{par} Distribution — {p}')); st.plotly_chart(px.box(x,x='plant',y='Actual',title=f'{par} Variation by Plant — {p}'))
+            st.subheader(f'{par} Moving Average (5 Tests) — {p}'); st.line_chart(pd.DataFrame({'Actual':v,'Moving average':v.rolling(5).mean()})); mr=v.diff().abs(); sigma=mr.mean()/1.128
             if len(v)>=2 and sigma>0:
-                st.line_chart(pd.DataFrame({'Actual':v,'CL':v.mean(),'UCL':v.mean()+3*sigma,'LCL':v.mean()-3*sigma})); st.line_chart(pd.DataFrame({'MR':mr,'UCL':3.267*mr.mean(),'CL':mr.mean(),'LCL':0})); st.caption('Exploratory I-MR; verify homogeneous chronological series and stability.')
+                st.subheader(f'{par} Individuals Control Chart — {p}'); st.line_chart(pd.DataFrame({'Actual':v,'CL':v.mean(),'UCL':v.mean()+3*sigma,'LCL':v.mean()-3*sigma})); st.subheader(f'{par} Moving Range Control Chart — {p}'); st.line_chart(pd.DataFrame({'MR':mr,'UCL':3.267*mr.mean(),'CL':mr.mean(),'LCL':0})); st.caption('Exploratory I-MR; verify homogeneous chronological series and stability.')
                 if len(v)>=30 and x.Min.notna().all() and x.Max.notna().all() and x.Min.nunique()==1 and x.Max.nunique()==1 and x.Min.iloc[0]<x.Max.iloc[0]:
                     l,u=x.Min.iloc[0],x.Max.iloc[0]; st.write({'Cp exploratory':(u-l)/(6*sigma),'Cpk exploratory':min(u-v.mean(),v.mean()-l)/(3*sigma)}); st.warning('Not a validated capability conclusion; verify stability, distribution and measurement system.')
             q=z[z.Description.eq(p)].pivot_table(index='key',columns='Param Uji',values='Actual',aggfunc='mean'); st.dataframe(q.corr(min_periods=10)); st.caption('Correlation uses inspection means; validate repeated tests and units.')
         m=r.groupby(r['Start Date'].dt.month).Status.agg(n='size',k=lambda s:s.eq('KONSESI').sum());
         if len(m):
-            p=m.k.sum()/m.n.sum(); se=np.sqrt(p*(1-p)/m.n); st.line_chart(pd.DataFrame({'Rate':m.k/m.n,'CL':p,'UCL':(p+3*se).clip(upper=1),'LCL':(p-3*se).clip(lower=0)}))
+            p=m.k.sum()/m.n.sum(); se=np.sqrt(p*(1-p)/m.n); st.subheader('Monthly Concession Rate P-Chart'); st.line_chart(pd.DataFrame({'Rate':m.k/m.n,'CL':p,'UCL':(p+3*se).clip(upper=1),'LCL':(p-3*se).clip(lower=0)}))
     with tabs[3]:
         if 'Lead Time (Minutes)' in r:
             t=r.copy(); t['Minutes']=pd.to_numeric(t['Lead Time (Minutes)'],errors='coerce'); t=t[t.Minutes.ge(0)]; st.dataframe(t.groupby('Description').Minutes.agg(['count','mean','median','max',lambda s:s.quantile(.9)])); target=st.number_input('Lead time target (minutes, provisional)',min_value=1,value=60); st.write('Above target:',int(t.Minutes.gt(target).sum()))

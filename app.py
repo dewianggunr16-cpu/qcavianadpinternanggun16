@@ -16,8 +16,9 @@ def load(data,sheet):
     d=d.dropna(subset=['Inspection No']).copy(); d['Start Date']=pd.to_datetime(d['Start Date'],errors='coerce'); d['Status']=d['Status'].astype(str).str.strip().str.upper().replace({'DIKONSESI':'KONSESI'}); d['key']=d['plant'].astype(str)+'|'+d['Inspection No'].astype(str); return d
 
 def limits(s):
-    n=r'[-+]?\d+(?:\.\d+)?'; s=str(s).strip().replace(',','.'); m=re.fullmatch(rf'({n})\s*[-–]\s*({n})',s)
-    if m:return tuple(map(float,m.groups()))
+    n=r'[-+]?\d+(?:\.\d+)?'; s=str(s).strip().replace(',','.').replace('−','-')
+    m=re.fullmatch(rf'({n})\s*(?:[-–—]|to|s/d)\s*({n})',s,re.I)
+    if m: return tuple(sorted(map(float,m.groups())))
     m=re.fullmatch(rf'(>=|<=|≥|≤)\s*({n})',s)
     if m:return (float(m[2]),None) if m[1] in ('>=','≥') else (None,float(m[2]))
     return None,None
@@ -25,7 +26,7 @@ def limits(s):
 def download(d,name):
     st.download_button('Export '+name,d.to_csv(index=False).encode('utf-8-sig'),name+'.csv','text/csv')
 
-st.title('QC INTELLIGENCE | Multi-Plant Analytics')
+st.title('QC INTELLIGENCE V3.2 | Multi-Plant Analytics')
 st.caption('Automatic Excel processing • Inspection & parameter monitoring')
 f=st.sidebar.file_uploader('Upload data makro Excel',type=['xlsx','xlsm'])
 section=st.sidebar.selectbox('Jenis QC sumber data',list(CATS)); st.sidebar.caption('Jenis QC ditetapkan saat upload; file contoh merupakan Incoming Material.')
@@ -57,6 +58,7 @@ if prod!='Semua':r=r[r.Description.eq(prod)]
 d=d[d.key.isin(r.key)].copy(); n=len(r); counts=r.Status.value_counts(); accepted=counts.get('DITERIMA',0); cons=counts.get('KONSESI',0); rej=counts.get('DITOLAK',0)
 for col,(label,val) in zip(st.columns(6),[('Inspeksi',n),('Diterima',accepted),('Konsesi',cons),('Ditolak',rej),('Concession rate',f'{cons/n:.2%}' if n else 'N/A'),('RFT','N/A')]):col.metric(label,val)
 st.caption(f'{len(d):,} baris pengujian • RFT belum tersedia tanpa first pass tervalidasi. Status tidak dikenal: {n-accepted-cons-rej}.')
+selected_trend=None
 t1,t2,t3,t4=st.tabs(['Overview','Inspection Data','Parameter Trend','Concession Analysis'])
 with t1:
     m=r.assign(Bulan=r['Start Date'].dt.month).groupby('Bulan').Status.value_counts().unstack(fill_value=0).reindex(range(1,13),fill_value=0); m=m.reindex(columns=['DITERIMA','KONSESI','DITOLAK'],fill_value=0); m.index=MONTHS
@@ -71,10 +73,11 @@ with t3:
     if products:
         p=st.selectbox('Produk untuk grafik spesifikasi',products); dd=d[d.Description.eq(p)]; params=sorted(dd['Param Uji'].dropna().unique());
         if params:
-            par=st.selectbox('Parameter (nama asli Excel)',params); x=dd[dd['Param Uji'].eq(par)].sort_values(['Start Date','Inspection No']).copy(); x['Actual']=pd.to_numeric(x.Result.astype(str).str.replace(',','.',regex=False),errors='coerce'); x[['STD Min','STD Max']]=pd.DataFrame([limits(v) for v in x['Ref Spec']],index=x.index); x=x.reset_index(drop=True); x['Urutan']=x.index+1
+            par=st.selectbox('Parameter (nama asli Excel)',params); x=dd[dd['Param Uji'].eq(par)].sort_values(['Start Date','Inspection No']).copy(); x['Actual']=pd.to_numeric(x.Result.astype(str).str.replace(',','.',regex=False),errors='coerce'); x[['STD Min','STD Max']]=pd.DataFrame([limits(v) for v in x['Ref Spec']],index=x.index,columns=[0,1]); x=x.reset_index(drop=True); x['Urutan']=x.index+1
+            selected_trend=x.copy()
             fig=go.Figure();
             for k in ['Actual','STD Min','STD Max']:fig.add_scatter(x=x.Urutan,y=x[k],name=k,mode='lines+markers' if k=='Actual' else 'lines',connectgaps=False,text=x['Batch No'])
-            fig.update_layout(title=p+' | '+par,xaxis_title='Urutan pengujian',yaxis_title=par); st.plotly_chart(fig,use_container_width=True)
+            fig.update_layout(title=f'{par} Trend — {p} | Actual vs Standard Specification',xaxis_title='Urutan pengujian',yaxis_title=par); st.plotly_chart(fig,use_container_width=True)
             st.caption('Spesifikasi yang tidak dapat dibaca sebagai batas numerik dibiarkan kosong.'); st.dataframe(x.drop(columns='key'),use_container_width=True); download(x.drop(columns='key'),'trend')
 with t4:
     q=r[r.Status.eq('KONSESI')]; reasons=q['keterangan konsesi'].fillna('Tidak tercatat').value_counts().rename_axis('Alasan').reset_index(name='Inspeksi'); st.plotly_chart(px.bar(reasons,x='Inspeksi',y='Alasan',orientation='h',title='Concession reasons'),use_container_width=True); st.dataframe(q.drop(columns='key'),use_container_width=True); download(q.drop(columns='key'),'concession')
@@ -83,3 +86,12 @@ with t4:
 st.header('Advanced QC Analytics & Decision Support')
 from advanced import advanced
 advanced(r,d,limits)
+
+from excel_export import report, Export
+st.header('Export Excel Report')
+if st.button('Generate Excel report'):
+    st.session_state['qc_excel']=report(r,d,limits,{'Plant':plant,'QC Section':section,'Year':year,'Period':month,'Category':cat,'Product':prod,'Source':f.name,'Near limit %':st.session_state.get('near_margin',10)},selected_trend)
+    st.session_state['qc_export_filter']=(plant,section,year,month,cat,prod,f.name)
+if st.session_state.get('qc_export_filter')==(plant,section,year,month,cat,prod,f.name) and 'qc_excel' in st.session_state:
+    st.download_button('Download Excel Report (.xlsx)',st.session_state['qc_excel'],'QC_Analytics.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+st.caption('Generate ulang setelah mengganti filter, file, parameter atau pengaturan analisis. Excel berisi snapshot hasil pengolahan dan grafik native yang dapat diedit.')
