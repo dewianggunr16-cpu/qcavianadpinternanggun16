@@ -26,7 +26,7 @@ def limits(s):
 def download(d,name):
     st.download_button('Export '+name,d.to_csv(index=False).encode('utf-8-sig'),name+'.csv','text/csv')
 
-st.title('QC INTELLIGENCE V3.3 | Multi-Plant Analytics')
+st.title('QC INTELLIGENCE V3.4 | Multi-Plant Analytics')
 st.caption('Automatic Excel processing • Inspection & parameter monitoring')
 f=st.sidebar.file_uploader('Upload data makro Excel',type=['xlsx','xlsm'])
 section=st.sidebar.selectbox('Jenis QC sumber data',list(CATS)); st.sidebar.caption('Jenis QC ditetapkan saat upload; file contoh merupakan Incoming Material.')
@@ -76,11 +76,13 @@ with t3:
         p=st.selectbox('Produk untuk grafik spesifikasi',products); dd=d[d.Description.eq(p)]; params=sorted(dd['Param Uji'].dropna().unique());
         if params:
             par=st.selectbox('Parameter (nama asli Excel)',params); x=dd[dd['Param Uji'].eq(par)].sort_values(['Start Date','Inspection No']).copy(); x['Actual']=pd.to_numeric(x.Result.astype(str).str.replace(',','.',regex=False),errors='coerce'); x[['STD Min','STD Max']]=pd.DataFrame([limits(v) for v in x['Ref Spec']],index=x.index,columns=[0,1]); x=x.reset_index(drop=True); x['Urutan']=x.index+1
+            from spec_envelope import constant_limits
+            x=constant_limits(x)
             selected_trend=x.copy()
             fig=go.Figure();
             for k in ['Actual','STD Min','STD Max']:fig.add_scatter(x=x.Urutan,y=x[k],name=k,mode='lines+markers' if k=='Actual' else 'lines',connectgaps=False,text=x['Batch No'])
             fig.update_layout(title=f'{par} Trend — {p} | Actual vs Standard Specification',xaxis_title='Urutan pengujian',yaxis_title=par); charts.plot(fig,use_container_width=True)
-            st.caption('Spesifikasi yang tidak dapat dibaca sebagai batas numerik dibiarkan kosong.'); st.dataframe(x.drop(columns='key'),use_container_width=True); download(x.drop(columns='key'),'trend')
+            st.caption('STD Min = batas bawah terendah; STD Max = batas atas tertinggi dari Ref Spec produk dan parameter dalam filter aktif. Garis ini adalah envelope visual, bukan standar penerimaan setiap batch. OOS tetap memakai Ref Spec asli per baris.'); st.dataframe(x.drop(columns='key'),use_container_width=True); download(x.drop(columns='key'),'trend')
 with t4:
     q=r[r.Status.eq('KONSESI')]; reasons=q['keterangan konsesi'].fillna('Tidak tercatat').value_counts().rename_axis('Alasan').reset_index(name='Inspeksi'); charts.plot(px.bar(reasons,x='Inspeksi',y='Alasan',orientation='h',title='Concession reasons'),use_container_width=True); st.dataframe(q.drop(columns='key'),use_container_width=True); download(q.drop(columns='key'),'concession')
     z=d.copy(); z['Actual']=pd.to_numeric(z.Result.astype(str).str.replace(',','.',regex=False),errors='coerce'); z[['STD Min','STD Max']]=pd.DataFrame([limits(v) for v in z['Ref Spec']],index=z.index,columns=[0,1]); bad=z[(z.Actual<z['STD Min'])|(z.Actual>z['STD Max'])]; st.subheader('Parameter di luar spesifikasi'); st.dataframe(bad.drop(columns='key'),use_container_width=True); download(bad.drop(columns='key'),'out_of_spec')
