@@ -9,3 +9,13 @@ def add_period(d):
     d['Analysis Month']=d['Start Date'].dt.month.fillna(month); d['Analysis Year']=d['Start Date'].dt.year.fillna(year)
     d['Analysis Period']=pd.Series([f'{int(y):04d}-{int(m):02d}' if pd.notna(y) and pd.notna(m) else f'Unknown year-{int(m):02d}' if pd.notna(m) else None for y,m in zip(d['Analysis Year'],d['Analysis Month'])],index=d.index)
     return d
+
+
+def analysis_axis(r,d,year,month,months):
+    r=r.copy(); d=d.copy()
+    daily=month!='Satu tahun penuh'
+    if daily:
+        r['Analysis Period']=r['Start Date'].dt.strftime('%Y-%m-%d')
+        # Missing exact dates must not be invented.
+    d['Analysis Period']=d.key.map(r.set_index('key')['Analysis Period'])
+    return r,d,'Daily' if daily else 'Monthly'

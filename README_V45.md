@@ -1,0 +1,1 @@
+V4.5: daily trends for selected month; monthly otherwise. Region mapping overrides source plant, original retained. Missing exact dates excluded from daily trends. Only observed periods shown. Run START.bat or streamlit run app.py.

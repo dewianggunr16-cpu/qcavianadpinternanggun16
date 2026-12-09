@@ -34,7 +34,7 @@ def render(r,d,charts,use_frequency=False):
     target=st.number_input('RFT target (%) - user defined',0.,100.,95.); x['Period']=x['Analysis Period'].fillna('Undated'); tables={'RFT Detail':x,'RFT Overall':score(x.assign(Group='Overall'),'Group')}
     donut=pd.DataFrame({'Outcome':['RFT','Non-RFT','Unknown'],'Count':[p,n-p,len(x)-n]});tables['RFT Donut']=donut; charts.plot(px.pie(donut,names='Outcome',values='Count',hole=.6,title='Overall RFT - Inspection outcomes'))
     a=pchart(x);tables['RFT P Chart']=a
-    if a.Known.sum():charts.plot(px.line(a,x='Period',y=['RFT %','UCL','CL','LCL'],markers=True,title='RFT P-Chart - Monthly proportion'));st.caption('Variable monthly sample sizes; exploratory Phase I limits. Check independence and stable baseline.')
+    if a.Known.sum():charts.plot(px.line(a,x='Period',y=['RFT %','UCL','CL','LCL'],markers=True,title='RFT P-Chart - Selected period proportion'));st.caption('Variable period sample sizes; exploratory Phase I limits. Check independence and stable baseline.')
     else:st.info('P-Chart unavailable: no dated known first-pass observations.')
     a=reason_table(x,d);tables['Non RFT Pareto']=a
     if len(a):

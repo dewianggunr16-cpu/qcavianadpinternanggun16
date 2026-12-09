@@ -16,6 +16,11 @@ def prepare(raw,m):
     else:
         missing=d['Inspection No'].isna(); d.loc[missing,'Inspection No']=['MISSING-ROW-'+str(i) for i in d.index[missing]]
     for k in ['plant','Description','Category RM','Param Uji','Batch No','Vendor No','keterangan konsesi','Production','Non-RFT Reason']:d[k]=d[k].fillna('Tidak tercatat').astype(str)
+    d['Production Original']=d['Production']
+    region=d['Production'].str.extract(r'(?i)\b(sidoarjo|cirebon|serang)\b',expand=False).str.lower()
+    inferred=region.map({'sidoarjo':'AAP','cirebon':'AAC','serang':'AAS'})
+    d['Plant Original']=d['plant']; d['Plant Mapping Conflict']=inferred.notna() & d.plant.ne('Tidak tercatat') & d.plant.str.upper().ne(inferred)
+    d['plant']=inferred.fillna(d['plant'])
     d['Production']=d['Production'].map(normalize_production)
     d['Start Date']=pd.to_datetime(d['Start Date'],errors='coerce');d['Status']=d.Status.fillna('UNKNOWN').astype(str).str.strip().str.upper().replace({'ACCEPTED':'DITERIMA','ACCEPT':'DITERIMA','REJECTED':'DITOLAK','REJECT':'DITOLAK','CONCESSION':'KONSESI','DIKONSESI':'KONSESI','PASS':'DITERIMA','FAIL':'DITOLAK'});d['key']=d.plant+'|'+d['Inspection No'].astype(str)
     from periods import add_period
@@ -25,4 +30,7 @@ def prepare(raw,m):
 def normalize_production(value):
     text=str(value).strip()
     aliases={'me':'Merapi','merapi':'Merapi','se':'Semeru','semeru':'Semeru','te':'Tengger','tengger':'Tengger','ij':'Ijen','ijen':'Ijen'}
-    return aliases.get(text.casefold(),text or 'Tidak tercatat')
+    text=re.sub(r'(?i)\s*[-–—,/]?\s*\b(sidoarjo|cirebon|serang)\b\s*$', '', text).strip(' -')
+    text=re.sub(r'(?i)^produksi\s+', '', text).strip()
+    name=aliases.get(text.casefold(),text)
+    return 'Produksi '+name if name and name.casefold() not in ('produksi','tidak tercatat') else (name or 'Tidak tercatat')

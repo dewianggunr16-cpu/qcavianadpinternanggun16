@@ -63,13 +63,13 @@ def fast_report(r,d,limits,filters,trend,tables,charts):
             if name=='Non RFT Pareto':
                 line=LineChart();line.add_data(Reference(sh,min_col=cols.index('Cumulative %')+1,min_row=1,max_row=end),titles_from_data=True);line.set_categories(Reference(sh,min_col=1,min_row=2,max_row=end));line.y_axis.axId=200;line.y_axis.scaling.max=100;line.y_axis.crosses='max';ch+=line
             sh.add_chart(ch,L(len(cols)+2)+'2')
-        if name=='Monthly Production' and len(a):
-            sh=w[sheet]; cols=list(a.columns); ch=LineChart();ch.title='Monthly RFT by Production (row detail)';ch.width=25;ch.height=13
+        if name=='Period Production' and len(a):
+            sh=w[sheet]; cols=list(a.columns); ch=LineChart();ch.title='Period RFT by Production (row detail)';ch.width=25;ch.height=13
             # Separate native charts per production, using contiguous rows in a dedicated table.
             for production,group in a.groupby('Production'):
                 subset=group[['Period','RFT %','Rate %','Passed','Known','Concession','Inspection']].copy()
-                tab=table('Monthly '+str(production),subset,formulas)
-                ss=w[tab]; chart=LineChart();chart.title='Monthly RFT and Concession - '+str(production);chart.width=25;chart.height=13
+                tab=table('Period '+str(production),subset,formulas)
+                ss=w[tab]; chart=LineChart();chart.title='Period RFT and Concession - '+str(production);chart.width=25;chart.height=13
                 chart.add_data(Reference(ss,min_col=2,max_col=3,min_row=1,max_row=len(subset)+1),titles_from_data=True);chart.set_categories(Reference(ss,min_col=1,min_row=2,max_row=len(subset)+1));ss.add_chart(chart,'I2')
         if name=='Quality Production' and len(a):
             sh=w[sheet]; ch=BarChart();ch.title='Quality Performance by Production Location';ch.grouping='stacked';ch.overlap=100;ch.width=25;ch.height=13

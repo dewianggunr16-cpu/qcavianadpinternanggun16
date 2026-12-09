@@ -25,7 +25,7 @@ def limits(s):
 def download(d,name):
     st.download_button('Export '+name,d.to_csv(index=False).encode('utf-8-sig'),name+'.csv','text/csv')
 
-st.title('QC INTELLIGENCE V4.4 | Monthly Production & RFT')
+st.title('QC INTELLIGENCE V4.5 | Dynamic Period & RFT')
 import hashlib
 if st.sidebar.button('Change Dataset / Reset'):
     generation=st.session_state.get('upload_generation',0)+1
@@ -82,6 +82,10 @@ prod=g.selectbox('Produk',['Semua']+sorted(r.Description.dropna().unique()))
 if prod!='Semua':r=r[r.Description.eq(prod)]
 d=d[d.key.isin(r.key)].copy();
 if r.empty:st.warning('Tidak ada data pada filter ini.');st.stop()
+from periods import analysis_axis
+r,d,axis=analysis_axis(r,d,year,month,MONTHS)
+st.caption('Resolusi tren: '+axis)
+if d['Plant Mapping Conflict'].any():st.warning('Plant sumber berbeda dari wilayah produksi pada sebagian baris; mapping wilayah digunakan. Lihat Plant Original pada detail.')
 from rft import inspection_rft
 r=inspection_rft(r,d,use_frequency)
 n=len(r); counts=r.Status.value_counts(); accepted=counts.get('DITERIMA',0); cons=counts.get('KONSESI',0); rej=counts.get('DITOLAK',0)
@@ -92,10 +96,10 @@ charts=Charts()
 selected_trend=None
 t1,t2,t3,t4=st.tabs(['Overview','Inspection Data','Parameter Trend','Concession Analysis'])
 with t1:
-    m=r.assign(Bulan=r['Analysis Month']).groupby('Bulan').Status.value_counts().unstack(fill_value=0).reindex(range(1,13),fill_value=0); m=m.reindex(columns=['DITERIMA','KONSESI','DITOLAK'],fill_value=0); m.index=MONTHS
-    charts.plot(px.bar(m,barmode='stack',title='Status inspeksi per bulan'),use_container_width=True)
-    totals=r.groupby(r['Analysis Month']).size().reindex(range(1,13),fill_value=0); totals.index=MONTHS
-    charts.plot(px.line((m.KONSESI/totals.replace(0,float('nan'))*100).rename('Konsesi (%)'),markers=True,title='Monthly Concession Rate'),use_container_width=True)
+    m=r.groupby('Analysis Period').Status.value_counts().unstack(fill_value=0).reindex(columns=['DITERIMA','KONSESI','DITOLAK','UNKNOWN'],fill_value=0)
+    charts.plot(px.bar(m,barmode='stack',title='Status inspeksi - '+axis),use_container_width=True)
+    totals=r.groupby('Analysis Period').size(); rates=m[['DITERIMA','KONSESI','DITOLAK']].div(totals,axis=0)*100
+    charts.plot(px.line(rates,markers=True,title='Quality rates - '+axis),use_container_width=True)
 with t2:
     st.dataframe(r.drop(columns='key'),use_container_width=True); download(r.drop(columns='key'),'inspection')
     st.subheader('Detail seluruh parameter'); st.dataframe(d.drop(columns='key'),use_container_width=True); download(d.drop(columns='key'),'parameter')
@@ -130,7 +134,7 @@ from fast_export import fast_report
 import hashlib
 st.header('Download hasil analisis')
 st.caption('File diunduh melalui browser ke folder Downloads atau lokasi yang dipilih. Klik ikon kamera pada setiap grafik untuk PNG.')
-filters={'Plant':plant,'Production Location':', '.join(production) if production else 'Semua','QC Section':section,'Year':year,'Period':month,'Category':cat,'Product':prod,'Source':f.name,'Frequency confirmed':use_frequency,'Near limit %':st.session_state.get('near_margin',10)}
+filters={'Plant':plant,'Production Location':', '.join(production) if production else 'Semua','QC Section':section,'Year':year,'Period':month,'Trend resolution':axis,'Category':cat,'Product':prod,'Source':f.name,'Frequency confirmed':use_frequency,'Near limit %':st.session_state.get('near_margin',10)}
 signature=hashlib.sha256((str(filters)+detail+mapping_signature+hashlib.sha256(f.getvalue()).hexdigest()+str([(k,len(v)) for k,v in rft_tables.items()])+''.join(fig.to_json() for _,fig in charts.items)).encode()).hexdigest()
 if st.session_state.get('export_signature')!=signature:
     st.session_state.pop('qc_excel',None); st.session_state.pop('qc_zip',None)

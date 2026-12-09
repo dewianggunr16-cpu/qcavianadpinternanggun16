@@ -36,9 +36,9 @@ def advanced(r,d,limits,charts):
                 if len(v)>=30 and x.Min.notna().all() and x.Max.notna().all() and x.Min.nunique()==1 and x.Max.nunique()==1 and x.Min.iloc[0]<x.Max.iloc[0]:
                     l,u=x.Min.iloc[0],x.Max.iloc[0]; st.write({'Cp exploratory':(u-l)/(6*sigma),'Cpk exploratory':min(u-v.mean(),v.mean()-l)/(3*sigma)}); st.warning('Not a validated capability conclusion; verify stability, distribution and measurement system.')
             q=z[z.Description.eq(p)].pivot_table(index='key',columns='Param Uji',values='Actual',aggfunc='mean'); st.dataframe(q.corr(min_periods=10)); st.caption('Correlation uses inspection means; validate repeated tests and units.')
-        m=r.groupby(r['Start Date'].dt.strftime('%Y-%m')).Status.agg(n='size',k=lambda s:s.eq('KONSESI').sum());
+        m=r.groupby(r['Analysis Period']).Status.agg(n='size',k=lambda s:s.eq('KONSESI').sum());
         if len(m):
-            p=m.k.sum()/m.n.sum(); se=np.sqrt(p*(1-p)/m.n); st.subheader('Monthly Concession Rate P-Chart'); charts.line(pd.DataFrame({'Rate':m.k/m.n,'CL':p,'UCL':(p+3*se).clip(upper=1),'LCL':(p-3*se).clip(lower=0)}),'Monthly Concession Rate P-Chart')
+            p=m.k.sum()/m.n.sum(); se=np.sqrt(p*(1-p)/m.n); st.subheader('Concession Rate P-Chart by Period'); charts.line(pd.DataFrame({'Rate':m.k/m.n,'CL':p,'UCL':(p+3*se).clip(upper=1),'LCL':(p-3*se).clip(lower=0)}),'Concession Rate P-Chart by Period')
     with tabs[3]:
         if 'Lead Time (Minutes)' in r:
             t=r.copy(); t['Minutes']=pd.to_numeric(t['Lead Time (Minutes)'],errors='coerce'); t=t[t.Minutes.ge(0)]; st.dataframe(t.groupby('Description').Minutes.agg(['count','mean','median','max',lambda s:s.quantile(.9)])); target=st.number_input('Lead time target (minutes, provisional)',min_value=1,value=60); st.write('Above target:',int(t.Minutes.gt(target).sum()))

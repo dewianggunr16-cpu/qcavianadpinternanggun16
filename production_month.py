@@ -13,10 +13,10 @@ def monthly(r,d):
 def render(r,d,charts):
     import streamlit as st
     import plotly.express as px
-    st.header('Monthly Production Analytics'); a=monthly(r,d)
+    st.header('Production Analytics by Period'); a=monthly(r,d)
     if a.empty:st.info('Tidak ada periode yang dapat diidentifikasi.');return {}
     st.dataframe(a,use_container_width=True)
-    metric=st.selectbox('Monthly production metric',['RFT %','Rate %','Acceptance %','Rejection %','Inspection','Testing','Coverage %'])
-    charts.plot(px.line(a,x='Period',y=metric,color='Production',markers=True,title=f'Monthly {metric} by Production Name'))
-    charts.plot(px.bar(a,x='Period',y='Inspection',color='Production',barmode='group',title='Monthly Inspection Volume by Production Name'))
-    return {'Monthly Production':a}
+    metric=st.selectbox('Production metric by period',['RFT %','Rate %','Acceptance %','Rejection %','Inspection','Testing','Coverage %'])
+    charts.plot(px.line(a,x='Period',y=metric,color='Production',markers=True,title=f'Period {metric} by Production Name'))
+    charts.plot(px.bar(a,x='Period',y='Inspection',color='Production',barmode='group',title='Period Inspection Volume by Production Name'))
+    return {'Period Production':a}
