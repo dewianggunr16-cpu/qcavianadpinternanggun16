@@ -19,3 +19,40 @@ def analysis_axis(r,d,year,month,months):
         # Missing exact dates must not be invented.
     d['Analysis Period']=d.key.map(r.set_index('key')['Analysis Period'])
     return r,d,'Daily' if daily else 'Monthly'
+
+
+def add_clock(d):
+    import datetime as dt
+    def hour(v):
+        if pd.isna(v): return None
+        if isinstance(v,(dt.time,dt.datetime)): return v.hour
+        if isinstance(v,(int,float)) and 0<=v<1: return int(v*24)
+        import re
+        m=re.fullmatch(r'(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?',str(v).strip())
+        if m and int(m[1])<24 and int(m[2])<60:return int(m[1])
+        return None
+    d['Analysis Hour']=d['Start Time'].map(hour)
+    # Explicit non-midnight timestamps can supply time when separate time is absent.
+    t=d['Start Date']; embedded=t.dt.hour.where(t.ne(t.dt.normalize()))
+    d['Analysis Hour']=d['Analysis Hour'].fillna(embedded)
+    return d
+
+def period_grid(r):
+    return r.attrs.get('period_grid', sorted(r['Analysis Period'].dropna().unique()))
+
+def analysis_axis(r,d,year,month,months,day=None):
+    import calendar
+    r=r.copy(); d=d.copy(); grid=[]
+    if day is not None:
+        r['Analysis Period']=r['Analysis Hour'].map(lambda h:f'{int(h):02d}:00' if pd.notna(h) else None)
+        grid=[f'{h:02d}:00' for h in range(24)]; axis='Hourly'
+    elif month!='Satu tahun penuh':
+        r['Analysis Period']=r['Start Date'].dt.strftime('%Y-%m-%d'); axis='Daily'
+        if year!='Semua':
+            m=months.index(month)+1; grid=[f'{year}-{m:02d}-{i:02d}' for i in range(1,calendar.monthrange(year,m)[1]+1)]
+    else:
+        axis='Monthly'
+        if year!='Semua':grid=[f'{year}-{m:02d}' for m in range(1,13)]
+    if not grid:grid=sorted(r['Analysis Period'].dropna().unique())
+    d['Analysis Period']=d.key.map(r.set_index('key')['Analysis Period']); r.attrs['period_grid']=grid; d.attrs['period_grid']=grid
+    return r,d,axis

@@ -25,7 +25,7 @@ def limits(s):
 def download(d,name):
     st.download_button('Export '+name,d.to_csv(index=False).encode('utf-8-sig'),name+'.csv','text/csv')
 
-st.title('QC INTELLIGENCE V4.5 | Dynamic Period & RFT')
+st.title('QC INTELLIGENCE V4.6 | Dynamic Period & RFT')
 import hashlib
 if st.sidebar.button('Change Dataset / Reset'):
     generation=st.session_state.get('upload_generation',0)+1
@@ -71,6 +71,13 @@ plant=a.selectbox('Plant',['Semua']+sorted(r.plant.unique())); years=sorted(r['A
 year=b1.selectbox('Tahun',['Semua']+years); month=c.selectbox('Periode',['Satu tahun penuh']+MONTHS)
 if year!='Semua':r=r[r['Analysis Year'].eq(year)]
 if month!='Satu tahun penuh':r=r[r['Analysis Month'].eq(MONTHS.index(month)+1)]
+day=None
+if month!='Satu tahun penuh' and year!='Semua':
+    import calendar
+    days=calendar.monthrange(year,MONTHS.index(month)+1)[1]
+    choice=st.selectbox('Tanggal analisis',['Semua tanggal']+list(range(1,days+1)))
+    if choice!='Semua tanggal':
+        day=choice; r=r[r['Start Date'].dt.day.eq(day)]
 if plant!='Semua':r=r[r.plant.eq(plant)]
 locations=sorted(r.Production.unique())
 production=st.multiselect('Production Name / Tempat produksi (kosong = semua)',locations,help='Ijen, Semeru, Merapi, Tengger atau nama lokasi lain yang tercatat pada dataset.')
@@ -83,8 +90,9 @@ if prod!='Semua':r=r[r.Description.eq(prod)]
 d=d[d.key.isin(r.key)].copy();
 if r.empty:st.warning('Tidak ada data pada filter ini.');st.stop()
 from periods import analysis_axis
-r,d,axis=analysis_axis(r,d,year,month,MONTHS)
+r,d,axis=analysis_axis(r,d,year,month,MONTHS,day)
 st.caption('Resolusi tren: '+axis)
+if axis=='Hourly':st.caption(f"Inspeksi tanpa jam valid: {r['Analysis Period'].isna().sum()} (tidak masuk grafik per jam). Jam menggunakan waktu mulai inspeksi.")
 if d['Plant Mapping Conflict'].any():st.warning('Plant sumber berbeda dari wilayah produksi pada sebagian baris; mapping wilayah digunakan. Lihat Plant Original pada detail.')
 from rft import inspection_rft
 r=inspection_rft(r,d,use_frequency)
@@ -96,9 +104,9 @@ charts=Charts()
 selected_trend=None
 t1,t2,t3,t4=st.tabs(['Overview','Inspection Data','Parameter Trend','Concession Analysis'])
 with t1:
-    m=r.groupby('Analysis Period').Status.value_counts().unstack(fill_value=0).reindex(columns=['DITERIMA','KONSESI','DITOLAK','UNKNOWN'],fill_value=0)
+    m=r.groupby('Analysis Period').Status.value_counts().unstack(fill_value=0).reindex(columns=['DITERIMA','KONSESI','DITOLAK','UNKNOWN'],fill_value=0).reindex(r.attrs['period_grid'],fill_value=0)
     charts.plot(px.bar(m,barmode='stack',title='Status inspeksi - '+axis),use_container_width=True)
-    totals=r.groupby('Analysis Period').size(); rates=m[['DITERIMA','KONSESI','DITOLAK']].div(totals,axis=0)*100
+    totals=r.groupby('Analysis Period').size().reindex(r.attrs['period_grid'],fill_value=0).replace(0,float('nan')); rates=m[['DITERIMA','KONSESI','DITOLAK']].div(totals,axis=0)*100
     charts.plot(px.line(rates,markers=True,title='Quality rates - '+axis),use_container_width=True)
 with t2:
     st.dataframe(r.drop(columns='key'),use_container_width=True); download(r.drop(columns='key'),'inspection')
@@ -134,7 +142,7 @@ from fast_export import fast_report
 import hashlib
 st.header('Download hasil analisis')
 st.caption('File diunduh melalui browser ke folder Downloads atau lokasi yang dipilih. Klik ikon kamera pada setiap grafik untuk PNG.')
-filters={'Plant':plant,'Production Location':', '.join(production) if production else 'Semua','QC Section':section,'Year':year,'Period':month,'Trend resolution':axis,'Category':cat,'Product':prod,'Source':f.name,'Frequency confirmed':use_frequency,'Near limit %':st.session_state.get('near_margin',10)}
+filters={'Plant':plant,'Production Location':', '.join(production) if production else 'Semua','QC Section':section,'Year':year,'Period':month,'Day':day if day is not None else 'Semua','Trend resolution':axis,'Category':cat,'Product':prod,'Source':f.name,'Frequency confirmed':use_frequency,'Near limit %':st.session_state.get('near_margin',10)}
 signature=hashlib.sha256((str(filters)+detail+mapping_signature+hashlib.sha256(f.getvalue()).hexdigest()+str([(k,len(v)) for k,v in rft_tables.items()])+''.join(fig.to_json() for _,fig in charts.items)).encode()).hexdigest()
 if st.session_state.get('export_signature')!=signature:
     st.session_state.pop('qc_excel',None); st.session_state.pop('qc_zip',None)

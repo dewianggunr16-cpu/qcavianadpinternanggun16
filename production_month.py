@@ -6,6 +6,9 @@ def monthly(r,d):
     x['Accepted']=x.Status.eq('DITERIMA').astype(int); x['Concession']=x.Status.eq('KONSESI').astype(int); x['Rejected']=x.Status.eq('DITOLAK').astype(int)
     x['Testing']=x.key.map(d.groupby('key').size()).fillna(0)
     a=x.groupby(['Period','Production']).agg(Inspection=('key','size'),Testing=('Testing','sum'),Accepted=('Accepted','sum'),Concession=('Concession','sum'),Rejected=('Rejected','sum'),Known=('RFT Flag','count'),Passed=('RFT Flag','sum')).reset_index()
+    grid=r.attrs.get('period_grid',[])
+    if grid:
+        a=a.set_index(['Period','Production']).reindex(pd.MultiIndex.from_product([grid,sorted(r.Production.unique())],names=['Period','Production']),fill_value=0).reset_index()
     a['Total']=a.Inspection; a['Unknown']=a.Total-a.Known; a['Failed']=a.Known-a.Passed
     for label,num,den in [('RFT %','Passed','Known'),('Coverage %','Known','Total'),('Rate %','Concession','Inspection'),('Acceptance %','Accepted','Inspection'),('Rejection %','Rejected','Inspection')]:a[label]=100*a[num]/a[den].replace(0,np.nan)
     return a

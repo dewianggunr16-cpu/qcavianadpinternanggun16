@@ -18,8 +18,14 @@ def inspection_rft(r,d,use_frequency=False):
 def score(x,col):
     a=x.groupby(col,dropna=False)['RFT Flag'].agg(Total='size',Known='count',Passed='sum').reset_index(); a['Failed']=a.Known-a.Passed; a['Unknown']=a.Total-a.Known; a['RFT %']=100*a.Passed/a.Known.replace(0,np.nan); a['Coverage %']=100*a.Known/a.Total; return a
 
+def fill_periods(a,grid):
+    if not grid:return a
+    a=a.set_index('Period').reindex(grid).rename_axis('Period').reset_index()
+    for c in ['Total','Known','Passed','Failed','Unknown']:a[c]=a[c].fillna(0)
+    return a
+
 def pchart(x):
-    a=score(x[x.Period.ne('Undated')],'Period'); n=a.Known.sum(); p=a.Passed.sum()/n if n else np.nan; se=np.sqrt(p*(1-p)/a.Known.replace(0,np.nan)); a['CL']=100*p; a['UCL']=100*(p+3*se).clip(upper=1); a['LCL']=100*(p-3*se).clip(lower=0); a['Signal']=np.where(a.Known.eq(0),'Unavailable',np.where((a['RFT %']>a.UCL)|(a['RFT %']<a.LCL),'Outside limits','Within limits')); return a
+    a=score(x[x.Period.ne('Undated')],'Period'); a=fill_periods(a,x.attrs.get('period_grid',[])); n=a.Known.sum(); p=a.Passed.sum()/n if n else np.nan; se=np.sqrt(p*(1-p)/a.Known.replace(0,np.nan)); a['CL']=100*p; a['UCL']=100*(p+3*se).clip(upper=1); a['LCL']=100*(p-3*se).clip(lower=0); a['Signal']=np.where(a.Known.eq(0),'Unavailable',np.where((a['RFT %']>a.UCL)|(a['RFT %']<a.LCL),'Outside limits','Within limits')); return a
 
 def reason_table(x,d):
     q=d[d.key.isin(x.loc[x['RFT Flag'].eq(0),'key'])].copy(); reason=q['Non-RFT Reason'].where(q['Non-RFT Reason'].ne('Tidak tercatat'),q['keterangan konsesi']); q['Reason']=reason.fillna('Tidak tercatat'); q=q[['key','Reason']].drop_duplicates(); known=q[q.Reason.ne('Tidak tercatat')]; q=q[~(q.Reason.eq('Tidak tercatat')&q.key.isin(known.key))]; a=q.Reason.value_counts().rename_axis('Reason').reset_index(name='Frequency'); a['Cumulative %']=100*a.Frequency.cumsum()/a.Frequency.sum(); return a
@@ -42,7 +48,7 @@ def render(r,d,charts,use_frequency=False):
     st.caption('Reasons are recorded labels, counted once per inspection and reason; multiple reasons may exceed failed inspections. Missing reasons remain unknown.')
     for col in ['Period','Production','Description','Kategori','plant','Vendor No','Batch No']:
         if col=='Production' and x[col].eq('Tidak tercatat').all():st.info('RFT by Production unavailable: map production column.');continue
-        a=score(x,col); a['Target %']=target; a['Gap pp']=a['RFT %']-target; tables['RFT '+col]=a
+        a=score(x,col); a=fill_periods(a,x.attrs.get('period_grid',[])) if col=='Period' else a; a['Target %']=target; a['Gap pp']=a['RFT %']-target; tables['RFT '+col]=a
         with st.expander('RFT by '+col,expanded=col in ['Period','Production']):
             st.dataframe(a); charts.plot(px.line(a,x=col,y=['RFT %','Target %'],markers=True,title='RFT by '+col) if col=='Period' else px.bar(a,x=col,y='RFT %',hover_data=['Known','Unknown','Coverage %'],title='RFT by '+col))
     st.dataframe(x[x['RFT Flag'].ne(1)][['key','Description','RFT Flag','RFT Evidence']]); return tables

@@ -1,0 +1,1 @@
+V4.6: select year, month, then date for hourly analysis. Start Time is mapped automatically; explicit non-midnight Start Date timestamps are fallback. Missing times excluded from hourly charts but retained in overall KPIs. Empty periods have zero counts and undefined rates. Individual parameter charts remain per test. Browser and complete export not tested.
