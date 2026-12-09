@@ -8,7 +8,7 @@ def render_extra(r,d,limits,charts):
     tables={}; st.header('Quality Performance & Statistical Workbench')
     tabs=st.tabs(['Scorecards','Period trends','Specification','Statistical tests','Custom chart'])
     with tabs[0]:
-        for col in ['Description','Kategori','plant','Vendor No','Batch No']:
+        for col in ['Description','Kategori','plant','Production','Vendor No','Batch No']:
             a=r.assign(Accepted=r.Status.eq('DITERIMA').astype(int),Concession=r.Status.eq('KONSESI').astype(int),Rejected=r.Status.eq('DITOLAK').astype(int)).groupby(col).agg(Inspection=('key','size'),Accepted=('Accepted','sum'),Concession=('Concession','sum'),Rejected=('Rejected','sum')).reset_index(); a['Testing']=a[col].map(d.assign(Kategori=d.key.map(r.set_index('key').Kategori)).groupby(col).size()).fillna(0); a['Rate %']=100*a.Concession/a.Inspection; a['Contribution %']=100*a.Concession/a.Concession.sum() if a.Concession.sum() else np.nan; tables['Quality '+col]=a
             with st.expander('Performance by '+col):st.dataframe(a);charts.plot(px.bar(a,x=col,y=['Accepted','Concession','Rejected'],title='Quality performance by '+col,barmode='stack'))
         a=tables['Quality Description']; st.write('Largest concession count:',a.loc[a.Concession.idxmax(),'Description'] if a.Concession.sum() else 'No concessions recorded')

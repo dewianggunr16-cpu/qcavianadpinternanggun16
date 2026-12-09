@@ -25,8 +25,15 @@ def limits(s):
 def download(d,name):
     st.download_button('Export '+name,d.to_csv(index=False).encode('utf-8-sig'),name+'.csv','text/csv')
 
-st.title('QC INTELLIGENCE V4.1 | Fast Export & RFT')
-f=st.sidebar.file_uploader('Upload Excel atau CSV',type=['xlsx','xlsm','xls','csv'])
+st.title('QC INTELLIGENCE V4.3 | Production Location & RFT')
+import hashlib
+if st.sidebar.button('Change Dataset / Reset'):
+    generation=st.session_state.get('upload_generation',0)+1
+    for k in list(st.session_state):
+        del st.session_state[k]
+    st.session_state['upload_generation']=generation
+    st.rerun()
+f=st.sidebar.file_uploader('Upload Excel atau CSV',type=['xlsx','xlsm','xls','csv'],key='upload_'+str(st.session_state.get('upload_generation',0)))
 if not f: st.info('Upload data untuk memulai.'); st.stop()
 from universal import read,mapping,prepare
 try:
@@ -40,6 +47,18 @@ try:
             opts=[None]+list(raw.columns);m[k]=st.selectbox(k,opts,index=opts.index(v),key='map_'+k,format_func=lambda x:'Tidak tersedia' if x is None else str(x))
     st.caption('Sheet: '+detail)
     mapping_signature=str(m)
+    use_frequency=st.checkbox('Gunakan Frekuensi sebagai jumlah siklus pengujian (konfirmasi definisi QC)',value=False,disabled=m['Frekuensi'] is None)
+    config=hashlib.sha256(f.getvalue()+str((detail,m,use_frequency)).encode()).hexdigest()
+    if st.session_state.get('started_config')!=config:
+        for k in ['qc_excel','qc_zip','export_signature']:
+            st.session_state.pop(k,None)
+        st.write(f'{len(raw):,} baris | {len(raw.columns)} kolom')
+        st.dataframe(raw.head(20))
+        if not st.button('START ANALYSIS',type='primary'):st.stop()
+        st.session_state['started_config']=config
+    st.sidebar.success('Analisis aktif')
+    if st.sidebar.button('Stop / Ubah konfigurasi'):
+        st.session_state.pop('started_config',None);st.rerun()
     if not any(m[k] is not None for k in ['Status','First Pass','Param Uji','Result']):
         from generic import generic
         generic(raw);st.info('Analisis QC lengkap membutuhkan kolom produk, parameter dan hasil. Gunakan pemetaan jika nama kolom berbeda.');st.stop()
@@ -53,6 +72,10 @@ year=b1.selectbox('Tahun',['Semua']+years); month=c.selectbox('Periode',['Satu t
 if year!='Semua':r=r[r['Start Date'].dt.year.eq(year)]
 if month!='Satu tahun penuh':r=r[r['Start Date'].dt.month.eq(MONTHS.index(month)+1)]
 if plant!='Semua':r=r[r.plant.eq(plant)]
+locations=sorted(r.Production.unique())
+production=st.multiselect('Tempat produksi (kosong = semua)',locations,help='Ijen, Semeru, Merapi, Tengger atau nama lokasi lain yang tercatat pada dataset.')
+if m.get('Production') is None: st.info('Kolom tempat produksi belum tersedia. Pilih kolom yang sesuai pada pemetaan opsional, lalu START ANALYSIS.')
+if production:r=r[r.Production.isin(production)]
 cat=e.selectbox('Kategori',['Semua']+sorted(r.Kategori.unique()))
 if cat!='Semua':r=r[r.Kategori.eq(cat)]
 prod=g.selectbox('Produk',['Semua']+sorted(r.Description.dropna().unique()))
@@ -60,10 +83,10 @@ if prod!='Semua':r=r[r.Description.eq(prod)]
 d=d[d.key.isin(r.key)].copy();
 if r.empty:st.warning('Tidak ada data pada filter ini.');st.stop()
 from rft import inspection_rft
-r=inspection_rft(r,d)
+r=inspection_rft(r,d,use_frequency)
 n=len(r); counts=r.Status.value_counts(); accepted=counts.get('DITERIMA',0); cons=counts.get('KONSESI',0); rej=counts.get('DITOLAK',0)
 for col,(label,val) in zip(st.columns(6),[('Inspeksi',n),('Diterima',accepted),('Konsesi',cons),('Ditolak',rej),('Concession rate',f'{cons/n:.2%}' if n else 'N/A'),('RFT',f'{r["RFT Flag"].mean():.1%}' if r['RFT Flag'].notna().any() else 'N/A')]):col.metric(label,val)
-st.caption(f'{len(d):,} baris pengujian • RFT memerlukan first pass eksplisit. Status tidak dikenal: {n-accepted-cons-rej}.')
+st.caption(f'{len(d):,} baris pengujian • RFT menggunakan first pass atau Frekuensi jika dikonfirmasi. Status tidak dikenal: {n-accepted-cons-rej}.')
 from chart_download import Charts
 charts=Charts()
 selected_trend=None
@@ -98,14 +121,14 @@ from advanced import advanced
 advanced(r,d,limits,charts)
 
 from rft import render
-rft_tables=render(r,d,charts)
+rft_tables=render(r,d,charts,use_frequency)
 from extra import render_extra
 extra_tables=render_extra(r,d,limits,charts)
 from fast_export import fast_report
 import hashlib
 st.header('Download hasil analisis')
 st.caption('File diunduh melalui browser ke folder Downloads atau lokasi yang dipilih. Klik ikon kamera pada setiap grafik untuk PNG.')
-filters={'Plant':plant,'QC Section':section,'Year':year,'Period':month,'Category':cat,'Product':prod,'Source':f.name,'Near limit %':st.session_state.get('near_margin',10)}
+filters={'Plant':plant,'Production Location':', '.join(production) if production else 'Semua','QC Section':section,'Year':year,'Period':month,'Category':cat,'Product':prod,'Source':f.name,'Frequency confirmed':use_frequency,'Near limit %':st.session_state.get('near_margin',10)}
 signature=hashlib.sha256((str(filters)+detail+mapping_signature+hashlib.sha256(f.getvalue()).hexdigest()+str([(k,len(v)) for k,v in rft_tables.items()])+''.join(fig.to_json() for _,fig in charts.items)).encode()).hexdigest()
 if st.session_state.get('export_signature')!=signature:
     st.session_state.pop('qc_excel',None); st.session_state.pop('qc_zip',None)
