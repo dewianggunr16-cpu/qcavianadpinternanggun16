@@ -26,7 +26,7 @@ def limits(s):
 def download(d,name):
     st.download_button('Export '+name,d.to_csv(index=False).encode('utf-8-sig'),name+'.csv','text/csv')
 
-st.title('QC INTELLIGENCE V3.2 | Multi-Plant Analytics')
+st.title('QC INTELLIGENCE V3.3 | Multi-Plant Analytics')
 st.caption('Automatic Excel processing • Inspection & parameter monitoring')
 f=st.sidebar.file_uploader('Upload data makro Excel',type=['xlsx','xlsm'])
 section=st.sidebar.selectbox('Jenis QC sumber data',list(CATS)); st.sidebar.caption('Jenis QC ditetapkan saat upload; file contoh merupakan Incoming Material.')
@@ -58,13 +58,15 @@ if prod!='Semua':r=r[r.Description.eq(prod)]
 d=d[d.key.isin(r.key)].copy(); n=len(r); counts=r.Status.value_counts(); accepted=counts.get('DITERIMA',0); cons=counts.get('KONSESI',0); rej=counts.get('DITOLAK',0)
 for col,(label,val) in zip(st.columns(6),[('Inspeksi',n),('Diterima',accepted),('Konsesi',cons),('Ditolak',rej),('Concession rate',f'{cons/n:.2%}' if n else 'N/A'),('RFT','N/A')]):col.metric(label,val)
 st.caption(f'{len(d):,} baris pengujian • RFT belum tersedia tanpa first pass tervalidasi. Status tidak dikenal: {n-accepted-cons-rej}.')
+from chart_download import Charts
+charts=Charts()
 selected_trend=None
 t1,t2,t3,t4=st.tabs(['Overview','Inspection Data','Parameter Trend','Concession Analysis'])
 with t1:
     m=r.assign(Bulan=r['Start Date'].dt.month).groupby('Bulan').Status.value_counts().unstack(fill_value=0).reindex(range(1,13),fill_value=0); m=m.reindex(columns=['DITERIMA','KONSESI','DITOLAK'],fill_value=0); m.index=MONTHS
-    st.plotly_chart(px.bar(m,barmode='stack',title='Status inspeksi per bulan'),use_container_width=True)
+    charts.plot(px.bar(m,barmode='stack',title='Status inspeksi per bulan'),use_container_width=True)
     totals=r.groupby(r['Start Date'].dt.month).size().reindex(range(1,13),fill_value=0); totals.index=MONTHS
-    st.plotly_chart(px.line((m.KONSESI/totals.replace(0,float('nan'))*100).rename('Konsesi (%)'),markers=True,title='Monthly Concession Rate'),use_container_width=True)
+    charts.plot(px.line((m.KONSESI/totals.replace(0,float('nan'))*100).rename('Konsesi (%)'),markers=True,title='Monthly Concession Rate'),use_container_width=True)
 with t2:
     st.dataframe(r.drop(columns='key'),use_container_width=True); download(r.drop(columns='key'),'inspection')
     st.subheader('Detail seluruh parameter'); st.dataframe(d.drop(columns='key'),use_container_width=True); download(d.drop(columns='key'),'parameter')
@@ -77,21 +79,33 @@ with t3:
             selected_trend=x.copy()
             fig=go.Figure();
             for k in ['Actual','STD Min','STD Max']:fig.add_scatter(x=x.Urutan,y=x[k],name=k,mode='lines+markers' if k=='Actual' else 'lines',connectgaps=False,text=x['Batch No'])
-            fig.update_layout(title=f'{par} Trend — {p} | Actual vs Standard Specification',xaxis_title='Urutan pengujian',yaxis_title=par); st.plotly_chart(fig,use_container_width=True)
+            fig.update_layout(title=f'{par} Trend — {p} | Actual vs Standard Specification',xaxis_title='Urutan pengujian',yaxis_title=par); charts.plot(fig,use_container_width=True)
             st.caption('Spesifikasi yang tidak dapat dibaca sebagai batas numerik dibiarkan kosong.'); st.dataframe(x.drop(columns='key'),use_container_width=True); download(x.drop(columns='key'),'trend')
 with t4:
-    q=r[r.Status.eq('KONSESI')]; reasons=q['keterangan konsesi'].fillna('Tidak tercatat').value_counts().rename_axis('Alasan').reset_index(name='Inspeksi'); st.plotly_chart(px.bar(reasons,x='Inspeksi',y='Alasan',orientation='h',title='Concession reasons'),use_container_width=True); st.dataframe(q.drop(columns='key'),use_container_width=True); download(q.drop(columns='key'),'concession')
+    q=r[r.Status.eq('KONSESI')]; reasons=q['keterangan konsesi'].fillna('Tidak tercatat').value_counts().rename_axis('Alasan').reset_index(name='Inspeksi'); charts.plot(px.bar(reasons,x='Inspeksi',y='Alasan',orientation='h',title='Concession reasons'),use_container_width=True); st.dataframe(q.drop(columns='key'),use_container_width=True); download(q.drop(columns='key'),'concession')
     z=d.copy(); z['Actual']=pd.to_numeric(z.Result.astype(str).str.replace(',','.',regex=False),errors='coerce'); z[['STD Min','STD Max']]=pd.DataFrame([limits(v) for v in z['Ref Spec']],index=z.index,columns=[0,1]); bad=z[(z.Actual<z['STD Min'])|(z.Actual>z['STD Max'])]; st.subheader('Parameter di luar spesifikasi'); st.dataframe(bad.drop(columns='key'),use_container_width=True); download(bad.drop(columns='key'),'out_of_spec')
 
 st.header('Advanced QC Analytics & Decision Support')
 from advanced import advanced
-advanced(r,d,limits)
+advanced(r,d,limits,charts)
 
-from excel_export import report, Export
-st.header('Export Excel Report')
-if st.button('Generate Excel report'):
-    st.session_state['qc_excel']=report(r,d,limits,{'Plant':plant,'QC Section':section,'Year':year,'Period':month,'Category':cat,'Product':prod,'Source':f.name,'Near limit %':st.session_state.get('near_margin',10)},selected_trend)
-    st.session_state['qc_export_filter']=(plant,section,year,month,cat,prod,f.name)
-if st.session_state.get('qc_export_filter')==(plant,section,year,month,cat,prod,f.name) and 'qc_excel' in st.session_state:
-    st.download_button('Download Excel Report (.xlsx)',st.session_state['qc_excel'],'QC_Analytics.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-st.caption('Generate ulang setelah mengganti filter, file, parameter atau pengaturan analisis. Excel berisi snapshot hasil pengolahan dan grafik native yang dapat diedit.')
+from excel_export import report
+import hashlib
+st.header('Download hasil analisis')
+st.caption('File diunduh melalui browser ke folder Downloads atau lokasi yang dipilih. Klik ikon kamera pada setiap grafik untuk PNG.')
+filters={'Plant':plant,'QC Section':section,'Year':year,'Period':month,'Category':cat,'Product':prod,'Source':f.name,'Near limit %':st.session_state.get('near_margin',10)}
+signature=hashlib.sha256((str(filters)+detail+summary+hashlib.sha256(f.getvalue()).hexdigest()+''.join(fig.to_json() for _,fig in charts.items)).encode()).hexdigest()
+if st.session_state.get('export_signature')!=signature:
+    st.session_state.pop('qc_excel',None); st.session_state.pop('qc_zip',None)
+if st.button('Siapkan file Excel dan seluruh grafik'):
+    with st.spinner('Menyiapkan laporan...'):
+        try:
+            excel=report(r,d,limits,filters,selected_trend)
+            st.session_state['qc_excel']=excel
+            st.session_state['qc_zip']=charts.archive(excel)
+            st.session_state['export_signature']=signature
+        except Exception as exc: st.error(f'Export gagal: {exc}')
+if st.session_state.get('export_signature')==signature and 'qc_excel' in st.session_state:
+    name=f'QC_{plant}_{year}_{month.replace(" ","_")}'
+    st.download_button('Download Excel (.xlsx)',st.session_state['qc_excel'],name+'.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    st.download_button('Download semua laporan dan grafik (.zip)',st.session_state['qc_zip'],name+'.zip','application/zip')
