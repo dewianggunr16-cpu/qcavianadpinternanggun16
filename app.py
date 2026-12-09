@@ -25,7 +25,7 @@ def limits(s):
 def download(d,name):
     st.download_button('Export '+name,d.to_csv(index=False).encode('utf-8-sig'),name+'.csv','text/csv')
 
-st.title('QC INTELLIGENCE V4.3 | Production Location & RFT')
+st.title('QC INTELLIGENCE V4.4 | Monthly Production & RFT')
 import hashlib
 if st.sidebar.button('Change Dataset / Reset'):
     generation=st.session_state.get('upload_generation',0)+1
@@ -67,13 +67,13 @@ try:
 except Exception as exc:st.error(str(exc));st.stop()
 r['Kategori']=r['Category RM'].fillna('Tidak diketahui'); r.loc[r.Description.astype(str).str.startswith('Colorant',na=False),'Kategori']='Colorant'
 a,b1,c,e,g=st.columns(5)
-plant=a.selectbox('Plant',['Semua']+sorted(r.plant.unique())); years=sorted(r['Start Date'].dt.year.dropna().astype(int).unique(),reverse=True)
+plant=a.selectbox('Plant',['Semua']+sorted(r.plant.unique())); years=sorted(r['Analysis Year'].dropna().astype(int).unique(),reverse=True)
 year=b1.selectbox('Tahun',['Semua']+years); month=c.selectbox('Periode',['Satu tahun penuh']+MONTHS)
-if year!='Semua':r=r[r['Start Date'].dt.year.eq(year)]
-if month!='Satu tahun penuh':r=r[r['Start Date'].dt.month.eq(MONTHS.index(month)+1)]
+if year!='Semua':r=r[r['Analysis Year'].eq(year)]
+if month!='Satu tahun penuh':r=r[r['Analysis Month'].eq(MONTHS.index(month)+1)]
 if plant!='Semua':r=r[r.plant.eq(plant)]
 locations=sorted(r.Production.unique())
-production=st.multiselect('Tempat produksi (kosong = semua)',locations,help='Ijen, Semeru, Merapi, Tengger atau nama lokasi lain yang tercatat pada dataset.')
+production=st.multiselect('Production Name / Tempat produksi (kosong = semua)',locations,help='Ijen, Semeru, Merapi, Tengger atau nama lokasi lain yang tercatat pada dataset.')
 if m.get('Production') is None: st.info('Kolom tempat produksi belum tersedia. Pilih kolom yang sesuai pada pemetaan opsional, lalu START ANALYSIS.')
 if production:r=r[r.Production.isin(production)]
 cat=e.selectbox('Kategori',['Semua']+sorted(r.Kategori.unique()))
@@ -92,9 +92,9 @@ charts=Charts()
 selected_trend=None
 t1,t2,t3,t4=st.tabs(['Overview','Inspection Data','Parameter Trend','Concession Analysis'])
 with t1:
-    m=r.assign(Bulan=r['Start Date'].dt.month).groupby('Bulan').Status.value_counts().unstack(fill_value=0).reindex(range(1,13),fill_value=0); m=m.reindex(columns=['DITERIMA','KONSESI','DITOLAK'],fill_value=0); m.index=MONTHS
+    m=r.assign(Bulan=r['Analysis Month']).groupby('Bulan').Status.value_counts().unstack(fill_value=0).reindex(range(1,13),fill_value=0); m=m.reindex(columns=['DITERIMA','KONSESI','DITOLAK'],fill_value=0); m.index=MONTHS
     charts.plot(px.bar(m,barmode='stack',title='Status inspeksi per bulan'),use_container_width=True)
-    totals=r.groupby(r['Start Date'].dt.month).size().reindex(range(1,13),fill_value=0); totals.index=MONTHS
+    totals=r.groupby(r['Analysis Month']).size().reindex(range(1,13),fill_value=0); totals.index=MONTHS
     charts.plot(px.line((m.KONSESI/totals.replace(0,float('nan'))*100).rename('Konsesi (%)'),markers=True,title='Monthly Concession Rate'),use_container_width=True)
 with t2:
     st.dataframe(r.drop(columns='key'),use_container_width=True); download(r.drop(columns='key'),'inspection')
@@ -124,6 +124,8 @@ from rft import render
 rft_tables=render(r,d,charts,use_frequency)
 from extra import render_extra
 extra_tables=render_extra(r,d,limits,charts)
+from production_month import render as render_monthly
+extra_tables.update(render_monthly(r,d,charts))
 from fast_export import fast_report
 import hashlib
 st.header('Download hasil analisis')

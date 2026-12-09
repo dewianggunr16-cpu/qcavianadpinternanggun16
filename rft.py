@@ -31,7 +31,7 @@ def render(r,d,charts,use_frequency=False):
     from plotly.subplots import make_subplots
     x=inspection_rft(r,d,use_frequency); n=x['RFT Flag'].count(); p=x['RFT Flag'].sum(); st.header('Right First Time (RFT)'); st.caption('Known first pass denominator. Frequency proxy only if confirmed: max cycle = 1 and accepted; repeated cycles or concession/rejection = non-RFT. Unknown excluded. Inspection-level, not batch-level yield.')
     for c,(k,v) in zip(st.columns(6),[('RFT',f'{p/n:.2%}' if n else 'N/A'),('First pass',int(p)),('Not first pass',int(n-p)),('Unknown',len(x)-n),('Coverage',f'{n/len(x):.1%}' if len(x) else 'N/A'),('Parameter rows',len(d))]):c.metric(k,v)
-    target=st.number_input('RFT target (%) - user defined',0.,100.,95.); x['Period']=x['Start Date'].dt.strftime('%Y-%m').fillna('Undated'); tables={'RFT Detail':x,'RFT Overall':score(x.assign(Group='Overall'),'Group')}
+    target=st.number_input('RFT target (%) - user defined',0.,100.,95.); x['Period']=x['Analysis Period'].fillna('Undated'); tables={'RFT Detail':x,'RFT Overall':score(x.assign(Group='Overall'),'Group')}
     donut=pd.DataFrame({'Outcome':['RFT','Non-RFT','Unknown'],'Count':[p,n-p,len(x)-n]});tables['RFT Donut']=donut; charts.plot(px.pie(donut,names='Outcome',values='Count',hole=.6,title='Overall RFT - Inspection outcomes'))
     a=pchart(x);tables['RFT P Chart']=a
     if a.Known.sum():charts.plot(px.line(a,x='Period',y=['RFT %','UCL','CL','LCL'],markers=True,title='RFT P-Chart - Monthly proportion'));st.caption('Variable monthly sample sizes; exploratory Phase I limits. Check independence and stable baseline.')
