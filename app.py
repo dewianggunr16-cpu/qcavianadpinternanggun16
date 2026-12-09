@@ -18,15 +18,17 @@ def limits(s):
     n=r'[-+]?\d+(?:\.\d+)?'; s=str(s).strip().replace(',','.').replace('−','-')
     m=re.fullmatch(rf'({n})\s*(?:[-–—]|to|s/d)\s*({n})',s,re.I)
     if m: return tuple(sorted(map(float,m.groups())))
-    m=re.fullmatch(rf'(>=|<=|≥|≤)\s*({n})',s)
-    if m:return (float(m[2]),None) if m[1] in ('>=','≥') else (None,float(m[2]))
+    m=re.fullmatch(rf'(>=|<=|≥|≤|min|max)\s*({n})(?:\s+[a-zA-Z%/]+)?',s,re.I)
+    if m:return (float(m[2]),None) if m[1].lower() in ('>=','≥','min') else (None,float(m[2]))
+    m=re.fullmatch(rf'({n})\s*±\s*({n})',s)
+    if m and float(m[2])>=0:return float(m[1])-float(m[2]),float(m[1])+float(m[2])
     return None,None
 
 def download(d,name):
     st.download_button('Export '+name,d.to_csv(index=False).encode('utf-8-sig'),name+'.csv','text/csv')
 
-st.title('QC INTELLIGENCE V4.0 | Universal Analytics')
-f=st.sidebar.file_uploader('Upload Excel atau CSV',type=['xlsx','xlsm','xls','csv'])
+st.title('QC INTELLIGENCE V5.0 | QC Analytics Pro')
+f=st.sidebar.file_uploader('Upload Excel atau CSV',type=['xlsx','xlsm','xls','csv','txt','json','parquet'])
 if not f: st.info('Upload data untuk memulai.'); st.stop()
 from universal import read,mapping,prepare
 try:
@@ -93,6 +95,8 @@ with t4:
 st.header('Advanced QC Analytics & Decision Support')
 from advanced import advanced
 advanced(r,d,limits,charts)
+from pro import workspace,append_report
+pro_tables=workspace(d,charts)
 
 from excel_export import report
 import hashlib
@@ -108,6 +112,7 @@ if st.button('Siapkan file Excel dan seluruh grafik'):
             excel=report(r,d,limits,filters,selected_trend)
             from formulas import enrich
             excel=enrich(excel,charts)
+            excel=append_report(excel,raw,d,pro_tables,mapping(raw))
             st.session_state['qc_excel']=excel
             st.session_state['qc_zip']=charts.archive(excel)
             st.session_state['export_signature']=signature

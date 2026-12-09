@@ -5,3 +5,7 @@ plotly
 
 numpy
 xlrd
+
+scipy
+statsmodels
+pyarrow
