@@ -25,7 +25,7 @@ def limits(s):
 def download(d,name):
     st.download_button('Export '+name,d.to_csv(index=False).encode('utf-8-sig'),name+'.csv','text/csv')
 
-st.title('QC INTELLIGENCE V4.7 | Dynamic Period & RFT')
+st.title('QC INTELLIGENCE V4.8 | Dynamic Period & RFT')
 import hashlib
 if st.sidebar.button('Change Dataset / Reset'):
     generation=st.session_state.get('upload_generation',0)+1
@@ -33,46 +33,56 @@ if st.sidebar.button('Change Dataset / Reset'):
         del st.session_state[k]
     st.session_state['upload_generation']=generation
     st.rerun()
-f=st.sidebar.file_uploader('Upload Excel atau CSV',type=['xlsx','xlsm','xls','csv'],key='upload_'+str(st.session_state.get('upload_generation',0)))
-if not f: st.info('Upload data untuk memulai.'); st.stop()
+files=st.sidebar.file_uploader('Upload beberapa Excel atau CSV',type=['xlsx','xlsm','xls','csv'],accept_multiple_files=True,key='upload_'+str(st.session_state.get('upload_generation',0)))
+if not files: st.info('Upload data untuk memulai.'); st.stop()
 from universal import read,mapping,prepare
+from multi_upload import combine
 try:
-    frames=st.cache_data(read,show_spinner=False)(f.getvalue(),f.name)
-    if not frames: raise ValueError('Tidak ada tabel berisi data.')
-    detail=max(frames,key=lambda k:(sum(v is not None for v in mapping(frames[k]).values()),len(frames[k])))
-    raw=frames[detail]; m=mapping(raw)
-    with st.expander('Pemetaan kolom otomatis (opsional)',expanded=False):
-        detail=st.selectbox('Sheet yang dianalisis',list(frames),index=list(frames).index(detail));raw=frames[detail];m=mapping(raw)
-        for k,v in m.items():
-            opts=[None]+list(raw.columns);m[k]=st.selectbox(k,opts,index=opts.index(v),key='map_'+k,format_func=lambda x:'Tidak tersedia' if x is None else str(x))
-    st.caption('Sheet: '+detail)
-    mapping_signature=str(m)
-    use_frequency=st.checkbox('Gunakan Frekuensi sebagai jumlah siklus pengujian (konfirmasi definisi QC)',value=False,disabled=m['Frekuensi'] is None)
-    config=hashlib.sha256(f.getvalue()+str((detail,m,use_frequency)).encode()).hexdigest()
+    sources=[]; fingerprints=[]; seen=set()
+    for i,f in enumerate(files):
+        digest=hashlib.sha256(f.getvalue()).hexdigest()
+        if digest in seen:
+            st.warning('File identik dilewati: '+f.name); continue
+        seen.add(digest); fingerprints.append(digest)
+        frames=st.cache_data(read,show_spinner=False)(f.getvalue(),f.name)
+        if not frames: raise ValueError('Tidak ada tabel: '+f.name)
+        detail=max(frames,key=lambda k:(sum(v is not None for v in mapping(frames[k]).values()),len(frames[k])))
+        with st.expander('Sheet dan pemetaan: '+f.name):
+            detail=st.selectbox('Sheet yang dianalisis',list(frames),index=list(frames).index(detail),key='sheet_'+digest)
+            raw=frames[detail]; m=mapping(raw)
+            for k,v in m.items():
+                opts=[None]+list(raw.columns); m[k]=st.selectbox(k,opts,index=opts.index(v),key='map_'+digest+detail+k,format_func=lambda x:'Tidak tersedia' if x is None else str(x))
+        sources.append((f.name,detail,raw,m))
+    separate_ids=st.checkbox('ID inspeksi terpisah per file (untuk file independen)',value=True,help='Nonaktifkan hanya jika ID plant + inspeksi yang sama memang merujuk inspeksi yang sama. Baris pengujian tetap digabung tanpa deduplikasi otomatis.')
+    use_frequency=st.checkbox('Gunakan Frekuensi sebagai jumlah siklus pengujian (konfirmasi definisi QC)',value=False,disabled=not any(x[3]['Frekuensi'] is not None for x in sources))
+    mapping_signature=str([(x[0],x[1],x[3]) for x in sources]); detail='; '.join(x[1] for x in sources)
+    source_names='; '.join(x[0] for x in sources)
+    config=hashlib.sha256(str((fingerprints,mapping_signature,use_frequency,separate_ids)).encode()).hexdigest()
     if st.session_state.get('started_config')!=config:
-        for k in ['qc_excel','qc_zip','export_signature']:
-            st.session_state.pop(k,None)
-        st.write(f'{len(raw):,} baris | {len(raw.columns)} kolom')
-        st.dataframe(raw.head(20))
-        if not st.button('START ANALYSIS',type='primary'):st.stop()
+        for k in ['qc_excel','qc_zip','export_signature']: st.session_state.pop(k,None)
+        st.dataframe(pd.DataFrame([{'File':x[0],'Sheet':x[1],'Rows':len(x[2])} for x in sources]))
+        if not st.button('START ANALYSIS',type='primary'): st.stop()
         st.session_state['started_config']=config
     st.sidebar.success('Analisis aktif')
     if st.sidebar.button('Stop / Ubah konfigurasi'):
         st.session_state.pop('started_config',None);st.rerun()
-    if not any(m[k] is not None for k in ['Status','First Pass','Param Uji','Result']):
+    if not any(x[3][k] is not None for x in sources for k in ['Status','First Pass','Param Uji','Result']):
         from generic import generic
-        generic(raw);st.info('Analisis QC lengkap membutuhkan kolom produk, parameter dan hasil. Gunakan pemetaan jika nama kolom berbeda.');st.stop()
-    d=prepare(raw,m);summary='Agregasi detail';section='Otomatis';r=d.assign(rank=d.Status.map({'DITERIMA':1,'KONSESI':2,'DITOLAK':3}).fillna(0)).sort_values('rank',ascending=False).drop_duplicates('key').copy()
-    if m['Inspection No'] is None:st.warning('Tidak ada ID inspeksi: satu baris dianggap satu observasi, bukan jumlah inspeksi tervalidasi.')
+        generic(pd.concat([x[2].assign(**{'Source File':x[0]}) for x in sources],ignore_index=True));st.stop()
+    d=combine(sources,separate_ids);summary='Agregasi detail';section='Otomatis';r=d.assign(rank=d.Status.map({'DITERIMA':1,'KONSESI':2,'DITOLAK':3}).fillna(0)).sort_values('rank',ascending=False).drop_duplicates('key').copy()
+    if any(x[3]['Inspection No'] is None for x in sources):st.warning('Sebagian file tidak memiliki ID inspeksi; satu baris dianggap satu observasi.')
+    if not separate_ids:st.warning('ID sama lintas file digabung. Pastikan file tidak berisi pengujian yang tumpang tindih.')
+    m={'Production':next((x[3]['Production'] for x in sources if x[3]['Production'] is not None),None)}
 except Exception as exc:st.error(str(exc));st.stop()
 r['Kategori']=r['Category RM'].fillna('Tidak diketahui'); r.loc[r.Description.astype(str).str.startswith('Colorant',na=False),'Kategori']='Colorant'
 a,b1,c,e,g=st.columns(5)
 plant=a.selectbox('Plant',['Semua']+sorted(r.plant.unique())); years=sorted(r['Analysis Year'].dropna().astype(int).unique(),reverse=True)
-year=b1.selectbox('Tahun',['Semua']+years); month=c.selectbox('Periode',['Satu tahun penuh']+MONTHS)
+year=b1.selectbox('Tahun',['Semua']+years,index=1 if years else 0); month=c.selectbox('Periode',['Satu tahun penuh']+MONTHS)
 if year!='Semua':r=r[r['Analysis Year'].eq(year)]
 if month!='Satu tahun penuh':r=r[r['Analysis Month'].eq(MONTHS.index(month)+1)]
 day=None
 hour=None
+if month!='Satu tahun penuh' and year=='Semua':st.info('Pilih tahun tertentu untuk membuka pilihan tanggal dan 24 jam.')
 if month!='Satu tahun penuh' and year!='Semua':
     import calendar
     days=calendar.monthrange(year,MONTHS.index(month)+1)[1]
@@ -147,8 +157,8 @@ from fast_export import fast_report
 import hashlib
 st.header('Download hasil analisis')
 st.caption('File diunduh melalui browser ke folder Downloads atau lokasi yang dipilih. Klik ikon kamera pada setiap grafik untuk PNG.')
-filters={'Plant':plant,'Production Location':', '.join(production) if production else 'Semua','QC Section':section,'Year':year,'Period':month,'Day':day if day is not None else 'Semua','Hour':f'{hour:02d}:00 - {hour:02d}:59' if hour is not None else 'Semua','Trend resolution':axis,'Category':cat,'Product':prod,'Source':f.name,'Frequency confirmed':use_frequency,'Near limit %':st.session_state.get('near_margin',10)}
-signature=hashlib.sha256((str(filters)+detail+mapping_signature+hashlib.sha256(f.getvalue()).hexdigest()+str([(k,len(v)) for k,v in rft_tables.items()])+''.join(fig.to_json() for _,fig in charts.items)).encode()).hexdigest()
+filters={'Plant':plant,'Production Location':', '.join(production) if production else 'Semua','QC Section':section,'Year':year,'Period':month,'Day':day if day is not None else 'Semua','Hour':f'{hour:02d}:00 - {hour:02d}:59' if hour is not None else 'Semua','Trend resolution':axis,'Category':cat,'Product':prod,'Source':source_names,'Separate file IDs':separate_ids,'Frequency confirmed':use_frequency,'Near limit %':st.session_state.get('near_margin',10)}
+signature=hashlib.sha256((str(filters)+detail+mapping_signature+config+str([(k,len(v)) for k,v in rft_tables.items()])+''.join(fig.to_json() for _,fig in charts.items)).encode()).hexdigest()
 if st.session_state.get('export_signature')!=signature:
     st.session_state.pop('qc_excel',None); st.session_state.pop('qc_zip',None)
 if st.button('Siapkan Excel cepat'):
