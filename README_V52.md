@@ -1,0 +1,2 @@
+# QC Intelligence V5.2
+Visual refresh of V5.1: dashboard landing page, clickable workspace cards, navy sidebar, responsive Streamlit columns, KPI and chart styling. All existing analytics and retain modules retained. No simulated KPI values are shown. Google Sheets setup remains as in README_V51.md. Upload all files including .streamlit/config.toml to GitHub. Run START.bat locally. The design mockup is a concept, not a screenshot of this implementation; master data, user management and activity log shown in the concept are not implemented.

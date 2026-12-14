@@ -25,12 +25,19 @@ def limits(s):
 def download(d,name):
     st.download_button('Export '+name,d.to_csv(index=False).encode('utf-8-sig'),name+'.csv','text/csv')
 
-st.title('QC INTELLIGENCE V4.8 | Dynamic Period & RFT')
+from visual import navigate
+workspace=navigate()
+if workspace=='Dashboard': st.stop()
+if workspace=='Retain Analytics':
+    from retain import render_retain
+    render_retain()
+    st.stop()
+st.header(workspace)
 import hashlib
 if st.sidebar.button('Change Dataset / Reset'):
     generation=st.session_state.get('upload_generation',0)+1
     for k in list(st.session_state):
-        del st.session_state[k]
+        if k not in ('workspace_nav','retain_demo'): del st.session_state[k]
     st.session_state['upload_generation']=generation
     st.rerun()
 files=st.sidebar.file_uploader('Upload beberapa Excel atau CSV',type=['xlsx','xlsm','xls','csv'],accept_multiple_files=True,key='upload_'+str(st.session_state.get('upload_generation',0)))
@@ -57,7 +64,7 @@ try:
     use_frequency=st.checkbox('Gunakan Frekuensi sebagai jumlah siklus pengujian (konfirmasi definisi QC)',value=False,disabled=not any(x[3]['Frekuensi'] is not None for x in sources))
     mapping_signature=str([(x[0],x[1],x[3]) for x in sources]); detail='; '.join(x[1] for x in sources)
     source_names='; '.join(x[0] for x in sources)
-    config=hashlib.sha256(str((fingerprints,mapping_signature,use_frequency,separate_ids)).encode()).hexdigest()
+    config=hashlib.sha256(str((fingerprints,mapping_signature,use_frequency,separate_ids,workspace)).encode()).hexdigest()
     if st.session_state.get('started_config')!=config:
         for k in ['qc_excel','qc_zip','export_signature']: st.session_state.pop(k,None)
         st.dataframe(pd.DataFrame([{'File':x[0],'Sheet':x[1],'Rows':len(x[2])} for x in sources]))
@@ -117,47 +124,52 @@ st.caption(f'{len(d):,} baris pengujian • RFT menggunakan first pass atau Frek
 from chart_download import Charts
 charts=Charts()
 selected_trend=None
-t1,t2,t3,t4=st.tabs(['Overview','Inspection Data','Parameter Trend','Concession Analysis'])
-with t1:
-    m=r.groupby('Analysis Period').Status.value_counts().unstack(fill_value=0).reindex(columns=['DITERIMA','KONSESI','DITOLAK','UNKNOWN'],fill_value=0).reindex(r.attrs['period_grid'],fill_value=0)
-    charts.plot(px.bar(m,barmode='stack',title='Status inspeksi - '+axis),use_container_width=True)
-    totals=r.groupby('Analysis Period').size().reindex(r.attrs['period_grid'],fill_value=0).replace(0,float('nan')); rates=m[['DITERIMA','KONSESI','DITOLAK']].div(totals,axis=0)*100
-    charts.plot(px.line(rates,markers=True,title='Quality rates - '+axis),use_container_width=True)
-with t2:
-    st.dataframe(r.drop(columns='key'),use_container_width=True); download(r.drop(columns='key'),'inspection')
-    st.subheader('Detail seluruh parameter'); st.dataframe(d.drop(columns='key'),use_container_width=True); download(d.drop(columns='key'),'parameter')
-with t3:
-    products=sorted(d.Description.dropna().unique());
-    if products:
-        p=st.selectbox('Produk untuk grafik spesifikasi',products); dd=d[d.Description.eq(p)]; params=sorted(dd['Param Uji'].dropna().unique());
-        if params:
-            par=st.selectbox('Parameter (nama asli Excel)',params); x=dd[dd['Param Uji'].eq(par)].sort_values(['Start Date','Inspection No']).copy(); x['Actual']=pd.to_numeric(x.Result.astype(str).str.replace(',','.',regex=False),errors='coerce'); x[['STD Min','STD Max']]=pd.DataFrame([limits(v) for v in x['Ref Spec']],index=x.index,columns=[0,1]); x[['STD Min','STD Max']]=x[['STD Min','STD Max']].astype(float); x=x.reset_index(drop=True); x['Urutan']=x.index+1
-            from spec_envelope import constant_limits
-            x=constant_limits(x)
-            selected_trend=x.copy()
-            fig=go.Figure();
-            for k in ['Actual','STD Min','STD Max']:fig.add_scatter(x=x.Urutan,y=x[k],name=k,mode='lines+markers' if k=='Actual' else 'lines',connectgaps=False,text=x['Batch No'])
-            fig.update_layout(title=f'{par} Trend — {p} | Actual vs Standard Specification',xaxis_title='Urutan pengujian',yaxis_title=par); charts.plot(fig,use_container_width=True)
-            st.caption('STD Min = batas bawah terendah; STD Max = batas atas tertinggi dari Ref Spec produk dan parameter dalam filter aktif. Garis ini adalah envelope visual, bukan standar penerimaan setiap batch. OOS tetap memakai Ref Spec asli per baris.'); st.dataframe(x.drop(columns='key'),use_container_width=True); download(x.drop(columns='key'),'trend')
-with t4:
-    q=r[r.Status.eq('KONSESI')]; reasons=q['keterangan konsesi'].fillna('Tidak tercatat').value_counts().rename_axis('Alasan').reset_index(name='Inspeksi'); charts.plot(px.bar(reasons,x='Inspeksi',y='Alasan',orientation='h',title='Concession reasons'),use_container_width=True); st.dataframe(q.drop(columns='key'),use_container_width=True); download(q.drop(columns='key'),'concession')
-    z=d.copy(); z['Actual']=pd.to_numeric(z.Result.astype(str).str.replace(',','.',regex=False),errors='coerce'); z[['STD Min','STD Max']]=pd.DataFrame([limits(v) for v in z['Ref Spec']],index=z.index,columns=[0,1]).astype(float); bad=z[(z.Actual<z['STD Min'])|(z.Actual>z['STD Max'])]; st.subheader('Parameter di luar spesifikasi'); st.dataframe(bad.drop(columns='key'),use_container_width=True); download(bad.drop(columns='key'),'out_of_spec')
-
-st.header('Advanced QC Analytics & Decision Support')
-from advanced import advanced
-advanced(r,d,limits,charts)
-
-from rft import render
-rft_tables=render(r,d,charts,use_frequency)
-from extra import render_extra
-extra_tables=render_extra(r,d,limits,charts)
-from production_month import render as render_monthly
-extra_tables.update(render_monthly(r,d,charts))
+if workspace=='Data Analytics':
+    t1,t2,t3,t4=st.tabs(['Overview','Inspection Data','Parameter Trend','Concession Analysis'])
+    with t1:
+        m=r.groupby('Analysis Period').Status.value_counts().unstack(fill_value=0).reindex(columns=['DITERIMA','KONSESI','DITOLAK','UNKNOWN'],fill_value=0).reindex(r.attrs['period_grid'],fill_value=0)
+        charts.plot(px.bar(m,barmode='stack',title='Status inspeksi - '+axis),use_container_width=True)
+        totals=r.groupby('Analysis Period').size().reindex(r.attrs['period_grid'],fill_value=0).replace(0,float('nan')); rates=m[['DITERIMA','KONSESI','DITOLAK']].div(totals,axis=0)*100
+        charts.plot(px.line(rates,markers=True,title='Quality rates - '+axis),use_container_width=True)
+    with t2:
+        st.dataframe(r.drop(columns='key'),use_container_width=True); download(r.drop(columns='key'),'inspection')
+        st.subheader('Detail seluruh parameter'); st.dataframe(d.drop(columns='key'),use_container_width=True); download(d.drop(columns='key'),'parameter')
+    with t3:
+        products=sorted(d.Description.dropna().unique());
+        if products:
+            p=st.selectbox('Produk untuk grafik spesifikasi',products); dd=d[d.Description.eq(p)]; params=sorted(dd['Param Uji'].dropna().unique());
+            if params:
+                par=st.selectbox('Parameter (nama asli Excel)',params); x=dd[dd['Param Uji'].eq(par)].sort_values(['Start Date','Inspection No']).copy(); x['Actual']=pd.to_numeric(x.Result.astype(str).str.replace(',','.',regex=False),errors='coerce'); x[['STD Min','STD Max']]=pd.DataFrame([limits(v) for v in x['Ref Spec']],index=x.index,columns=[0,1]); x[['STD Min','STD Max']]=x[['STD Min','STD Max']].astype(float); x=x.reset_index(drop=True); x['Urutan']=x.index+1
+                from spec_envelope import constant_limits
+                x=constant_limits(x)
+                selected_trend=x.copy()
+                fig=go.Figure();
+                for k in ['Actual','STD Min','STD Max']:fig.add_scatter(x=x.Urutan,y=x[k],name=k,mode='lines+markers' if k=='Actual' else 'lines',connectgaps=False,text=x['Batch No'])
+                fig.update_layout(title=f'{par} Trend — {p} | Actual vs Standard Specification',xaxis_title='Urutan pengujian',yaxis_title=par); charts.plot(fig,use_container_width=True)
+                st.caption('STD Min = batas bawah terendah; STD Max = batas atas tertinggi dari Ref Spec produk dan parameter dalam filter aktif. Garis ini adalah envelope visual, bukan standar penerimaan setiap batch. OOS tetap memakai Ref Spec asli per baris.'); st.dataframe(x.drop(columns='key'),use_container_width=True); download(x.drop(columns='key'),'trend')
+    with t4:
+        q=r[r.Status.eq('KONSESI')]; reasons=q['keterangan konsesi'].fillna('Tidak tercatat').value_counts().rename_axis('Alasan').reset_index(name='Inspeksi'); charts.plot(px.bar(reasons,x='Inspeksi',y='Alasan',orientation='h',title='Concession reasons'),use_container_width=True); st.dataframe(q.drop(columns='key'),use_container_width=True); download(q.drop(columns='key'),'concession')
+        z=d.copy(); z['Actual']=pd.to_numeric(z.Result.astype(str).str.replace(',','.',regex=False),errors='coerce'); z[['STD Min','STD Max']]=pd.DataFrame([limits(v) for v in z['Ref Spec']],index=z.index,columns=[0,1]).astype(float); bad=z[(z.Actual<z['STD Min'])|(z.Actual>z['STD Max'])]; st.subheader('Parameter di luar spesifikasi'); st.dataframe(bad.drop(columns='key'),use_container_width=True); download(bad.drop(columns='key'),'out_of_spec')
+    
+rft_tables={}; extra_tables={}
+if workspace=='RFT Analytics':
+    from rft import render
+    rft_tables=render(r,d,charts,use_frequency)
+elif workspace=='Data Analytics':
+    from advanced import advanced
+    advanced(r,d,limits,charts)
+    from extra import render_extra
+    extra_tables=render_extra(r,d,limits,charts)
+    from production_month import render as render_monthly
+    extra_tables.update(render_monthly(r,d,charts))
+else:
+    from statistical import render_statistics
+    extra_tables=render_statistics(d,limits,charts)
 from fast_export import fast_report
 import hashlib
 st.header('Download hasil analisis')
 st.caption('File diunduh melalui browser ke folder Downloads atau lokasi yang dipilih. Klik ikon kamera pada setiap grafik untuk PNG.')
-filters={'Plant':plant,'Production Location':', '.join(production) if production else 'Semua','QC Section':section,'Year':year,'Period':month,'Day':day if day is not None else 'Semua','Hour':f'{hour:02d}:00 - {hour:02d}:59' if hour is not None else 'Semua','Trend resolution':axis,'Category':cat,'Product':prod,'Source':source_names,'Separate file IDs':separate_ids,'Frequency confirmed':use_frequency,'Near limit %':st.session_state.get('near_margin',10)}
+filters={'Workspace':workspace,'Plant':plant,'Production Location':', '.join(production) if production else 'Semua','QC Section':section,'Year':year,'Period':month,'Day':day if day is not None else 'Semua','Hour':f'{hour:02d}:00 - {hour:02d}:59' if hour is not None else 'Semua','Trend resolution':axis,'Category':cat,'Product':prod,'Source':source_names,'Separate file IDs':separate_ids,'Frequency confirmed':use_frequency,'Near limit %':st.session_state.get('near_margin',10)}
 signature=hashlib.sha256((str(filters)+detail+mapping_signature+config+str([(k,len(v)) for k,v in rft_tables.items()])+''.join(fig.to_json() for _,fig in charts.items)).encode()).hexdigest()
 if st.session_state.get('export_signature')!=signature:
     st.session_state.pop('qc_excel',None); st.session_state.pop('qc_zip',None)
