@@ -3,6 +3,7 @@ ALIASES={'Inspection No':['inspection no','inspection id','no inspeksi','nomor i
 ALIASES.update({'Frekuensi':['frekuensi','frequency','test cycles','attempt count'],'Production':['production name','nama tempat produksi','nama produksi','production','produksi','bagian produksi','production line','line produksi','production location','tempat produksi','lokasi produksi','nama tempat produksi','nama produksi','area produksi','production area','gedung produksi','work center','workcenter'],'Non-RFT Reason':['non-rft reason','non rft reason','failure reason','alasan non rft','alasan gagal','keterangan gagal']})
 ALIASES.update({'Start Time':['start time','jam mulai','waktu mulai','jam pengujian','time']})
 ALIASES.update({'Month':['bulan','month','periode bulan'],'Year':['tahun','year']})
+ALIASES.update({'Kode Item':['kode item','item code','product code','material code'],'Keterangan QC':['keterangan qc','keterangan hasil test','qc remarks'],'Parameter First Pass':['parameter first pass','parameter rft'],'Parameter Frequency':['parameter frequency','frekuensi parameter','parameter attempts'],'Parameter Status':['parameter status','status parameter']})
 def norm(s):return re.sub(r'[^a-z0-9]','',str(s).lower())
 def read(data,name):
     if name.lower().endswith('.csv'): return {'CSV':pd.read_csv(io.BytesIO(data),sep=None,engine='python')}
@@ -23,7 +24,7 @@ def prepare(raw,m):
     d['Plant Original']=d['plant']; d['Plant Mapping Conflict']=inferred.notna() & d.plant.ne('Tidak tercatat') & d.plant.str.upper().ne(inferred)
     d['plant']=inferred.fillna(d['plant'])
     d['Production']=d['Production'].map(normalize_production)
-    d['Start Date']=pd.to_datetime(d['Start Date'],errors='coerce');d['Status']=d.Status.fillna('UNKNOWN').astype(str).str.strip().str.upper().replace({'ACCEPTED':'DITERIMA','ACCEPT':'DITERIMA','REJECTED':'DITOLAK','REJECT':'DITOLAK','CONCESSION':'KONSESI','DIKONSESI':'KONSESI','PASS':'DITERIMA','FAIL':'DITOLAK'});d['key']=d.plant+'|'+d['Inspection No'].astype(str)
+    d['Start Date']=pd.to_datetime(d['Start Date'],errors='coerce');d['Status']=d.Status.fillna('UNKNOWN').astype(str).str.strip().str.upper().replace({'ACC':'DITERIMA','ACCEPTED':'DITERIMA','ACCEPT':'DITERIMA','REJECTED':'DITOLAK','REJECT':'DITOLAK','CONCESSION':'KONSESI','DIKONSESI':'KONSESI','PASS':'DITERIMA','FAIL':'DITOLAK'});d['key']=d.plant+'|'+d['Inspection No'].astype(str)
     from periods import add_period, add_clock
     return add_clock(add_period(d))
 

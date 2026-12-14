@@ -153,7 +153,7 @@ if workspace=='Data Analytics':
     
 rft_tables={}; extra_tables={}
 if workspace=='RFT Analytics':
-    from rft import render
+    from rft_workspace import render
     rft_tables=render(r,d,charts,use_frequency)
 elif workspace=='Data Analytics':
     from advanced import advanced
