@@ -119,7 +119,7 @@ if d['Plant Mapping Conflict'].any():st.warning('Plant sumber berbeda dari wilay
 from rft import inspection_rft
 r=inspection_rft(r,d,use_frequency)
 n=len(r); counts=r.Status.value_counts(); accepted=counts.get('DITERIMA',0); cons=counts.get('KONSESI',0); rej=counts.get('DITOLAK',0)
-for col,(label,val) in zip(st.columns(6),[('Inspeksi',n),('Diterima',accepted),('Konsesi',cons),('Ditolak',rej),('Concession rate',f'{cons/n:.2%}' if n else 'N/A'),('RFT',f'{r["RFT Flag"].mean():.1%}' if r['RFT Flag'].notna().any() else 'N/A')]):col.metric(label,val)
+for col,(label,val) in zip(st.columns(6),[('Inspeksi',n),('Diterima',accepted),('Konsesi',cons),('Ditolak',rej),('Concession rate',f'{cons/n:.2%}' if n else 'N/A'),('Legacy inspection RFT',f'{r["RFT Flag"].mean():.1%}' if r['RFT Flag'].notna().any() else 'N/A')]):col.metric(label,val)
 st.caption(f'{len(d):,} baris pengujian • RFT menggunakan first pass atau Frekuensi jika dikonfirmasi. Status tidak dikenal: {n-accepted-cons-rej}.')
 from chart_download import Charts
 charts=Charts()

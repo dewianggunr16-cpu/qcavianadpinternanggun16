@@ -23,10 +23,10 @@ def style():
 
 def navigate():
     style()
-    st.sidebar.markdown('## QC INTELLIGENCE\nQuality Management · V5.3')
+    st.sidebar.markdown('## QC INTELLIGENCE\nQuality Management · V5.4')
     if 'workspace_nav' not in st.session_state: st.session_state.workspace_nav='Dashboard'
     workspace=st.sidebar.radio('Workspace',['Dashboard',*WORKSPACES],key='workspace_nav')
-    st.markdown('<div class="qc-hero"><h1>QC INTELLIGENCE <small>V5.3</small></h1><p>Integrated Quality Control Management System</p></div>',unsafe_allow_html=True)
+    st.markdown('<div class="qc-hero"><h1>QC INTELLIGENCE <small>V5.4</small></h1><p>Integrated Quality Control Management System</p></div>',unsafe_allow_html=True)
     if workspace=='Dashboard':
         st.subheader('Pilih workspace analisis')
         st.caption('Empat modul terintegrasi. Pilih modul untuk memulai pengolahan atau registrasi retain.')
